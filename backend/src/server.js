@@ -1,0 +1,505 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import cors from 'cors';
+import express from 'express';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { pool } from './db.js';
+
+const app = express();
+const port = Number(process.env.PORT || 4000);
+const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const id = () => crypto.randomUUID();
+const json = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const userFields = 'id, name, email, phone, role, status, wallet, created_at';
+
+app.disable('x-powered-by');
+app.use(helmet());
+app.use(cors({
+  origin: process.env.FRONTEND_ORIGIN || 'http://localhost:5173',
+  credentials: true,
+}));
+app.use(express.json({ limit: '1mb' }));
+
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+const signupSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(254),
+  phone: z.string().trim().min(7).max(30).optional().or(z.literal('')),
+  password: z.string().min(8).max(128),
+  role: z.enum(['customer', 'restaurant']).default('customer'),
+});
+const loginSchema = z.object({ email: z.string().trim().email(), password: z.string().min(1) });
+
+function validate(schema, input) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw Object.assign(fail(400, 'Invalid request data'), { details: parsed.error.flatten() });
+  return parsed.data;
+}
+
+async function writeAudit(executor, actorId, action, target = null) {
+  await executor.execute(
+    'INSERT INTO audit_logs (id, actor_id, action, target) VALUES (?, ?, ?, ?)',
+    [id(), actorId || null, action, target],
+  );
+}
+
+const requireAuth = asyncRoute(async (req, _res, next) => {
+  const token = req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) throw fail(401, 'Authentication required');
+  let claims;
+  try {
+    claims = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    throw fail(401, 'Invalid or expired access token');
+  }
+  const [rows] = await pool.execute(
+    `SELECT id, name, email, role, status FROM users WHERE id = ? LIMIT 1`,
+    [claims.sub],
+  );
+  if (!rows.length || rows[0].status !== 'active') throw fail(401, 'Account is unavailable');
+  req.user = rows[0];
+  next();
+});
+
+function requireRole(...roles) {
+  return (req, _res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) return next(fail(403, 'You do not have permission to do this'));
+    next();
+  };
+}
+
+async function restaurantAccess(user, restaurantId, connection = pool) {
+  const [rows] = await connection.execute('SELECT id, owner_id, status, settings FROM restaurants WHERE id = ? LIMIT 1', [restaurantId]);
+  const restaurant = rows[0];
+  if (!restaurant) throw fail(404, 'Restaurant not found');
+  if (user.role !== 'admin' && restaurant.owner_id !== user.id) throw fail(403, 'You do not own this restaurant');
+  restaurant.settings = json(restaurant.settings);
+  return restaurant;
+}
+
+app.get('/api/health', asyncRoute(async (_req, res) => {
+  await pool.execute('SELECT 1');
+  res.json({ status: 'ok', database: 'connected' });
+}));
+
+app.post('/api/auth/signup', authLimiter, asyncRoute(async (req, res) => {
+  const input = validate(signupSchema, req.body);
+  const email = input.email.toLowerCase();
+  const passwordHash = await bcrypt.hash(input.password, 12);
+  const userId = id();
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [existing] = await connection.execute('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+    if (existing.length) throw fail(409, 'An account with this email already exists');
+    const [settingsRows] = await connection.execute("SELECT settings FROM platform_settings WHERE id = 'main'");
+    const platform = settingsRows[0] ? json(settingsRows[0].settings) : {};
+    const welcomeWallet = input.role === 'customer' ? Number(platform.welcomeWallet || 0) : 0;
+    await connection.execute(
+      'INSERT INTO users (id, name, email, phone, password_hash, role, wallet) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [userId, input.name, email, input.phone || null, passwordHash, input.role, welcomeWallet],
+    );
+    if (welcomeWallet > 0) {
+      await connection.execute(
+        'INSERT INTO notifications (id, user_id, title, body) VALUES (?, ?, ?, ?)',
+        [id(), userId, `Welcome to Repeato! ₹${welcomeWallet} added to your wallet`, 'Your welcome wallet credit is ready to use.'],
+      );
+    }
+    await writeAudit(connection, userId, 'user.signup', email);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    if (error.code === 'ER_DUP_ENTRY') throw fail(409, 'An account with this email already exists');
+    throw error;
+  } finally {
+    connection.release();
+  }
+  const [rows] = await pool.execute(`SELECT ${userFields} FROM users WHERE id = ?`, [userId]);
+  res.status(201).json({ user: rows[0], token: issueToken(rows[0]) });
+}));
+
+function issueToken(user) {
+  return jwt.sign({ sub: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '1d' });
+}
+
+app.post('/api/auth/login', authLimiter, asyncRoute(async (req, res) => {
+  const input = validate(loginSchema, req.body);
+  const [rows] = await pool.execute('SELECT id, name, email, phone, role, status, wallet, password_hash FROM users WHERE email = ? LIMIT 1', [input.email.toLowerCase()]);
+  const user = rows[0];
+  if (!user || !(await bcrypt.compare(input.password, user.password_hash))) throw fail(401, 'Incorrect email or password');
+  if (user.status !== 'active') throw fail(403, 'This account has been suspended');
+  await writeAudit(pool, user.id, 'user.login.password', user.email);
+  delete user.password_hash;
+  res.json({ user, token: issueToken(user) });
+}));
+
+app.get('/api/me', requireAuth, asyncRoute(async (req, res) => {
+  const [rows] = await pool.execute(`SELECT ${userFields} FROM users WHERE id = ?`, [req.user.id]);
+  res.json({ user: rows[0] });
+}));
+
+app.get('/api/restaurants', asyncRoute(async (req, res) => {
+  const search = String(req.query.q || '').trim();
+  const [rows] = await pool.execute(
+    `SELECT id, name, type, cuisine, area, city, rating, rating_count, emoji, cover, cost_for_two, eta, status, phone, address, settings
+     FROM restaurants WHERE status = 'active' AND (? = '' OR name LIKE ? OR cuisine LIKE ? OR area LIKE ?)
+     ORDER BY name`,
+    [search, `%${search}%`, `%${search}%`, `%${search}%`],
+  );
+  res.json({ restaurants: rows.map((row) => ({ ...row, settings: json(row.settings) })) });
+}));
+
+app.get('/api/restaurants/:restaurantId/menu', asyncRoute(async (req, res) => {
+  const [restaurants] = await pool.execute('SELECT id, status FROM restaurants WHERE id = ? LIMIT 1', [req.params.restaurantId]);
+  if (!restaurants.length || restaurants[0].status !== 'active') throw fail(404, 'Restaurant not found');
+  const [items] = await pool.execute(
+    `SELECT id, restaurant_id AS restaurantId, name, category, price, emoji, description AS \`desc\`, veg,
+            available, bestseller FROM menu_items WHERE restaurant_id = ? ORDER BY category, name`,
+    [req.params.restaurantId],
+  );
+  res.json({ menuItems: items });
+}));
+
+app.post('/api/restaurants', requireAuth, requireRole('restaurant'), asyncRoute(async (req, res) => {
+  const schema = z.object({
+    name: z.string().trim().min(2).max(160), type: z.string().trim().min(2).max(60),
+    cuisine: z.string().trim().max(200).default(''), area: z.string().trim().min(1).max(120),
+    city: z.string().trim().min(1).max(120), phone: z.string().trim().min(7).max(30),
+    address: z.string().trim().min(4).max(500),
+  });
+  const input = validate(schema, req.body);
+  const restaurantId = id();
+  const settings = {
+    gstRate: 5, gstin: '', fssai: '',
+    dineIn: { serviceChargePct: 0, tables: 0 },
+    online: { priceMarkupPct: 0, packagingFee: 0, deliveryFee: 0, freeDeliveryAbove: 0, minOrder: 0 },
+    loyalty: { coinsPer100: 5, maxRedeemPct: 20, stampTarget: 5, stampReward: 'Free beverage', stampRewardValue: 200 },
+  };
+  await pool.execute(
+    `INSERT INTO restaurants (id, owner_id, name, type, cuisine, area, city, phone, address, settings)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [restaurantId, req.user.id, input.name, input.type, input.cuisine, input.area, input.city, input.phone, input.address, JSON.stringify(settings)],
+  );
+  await writeAudit(pool, req.user.id, 'restaurant.create', restaurantId);
+  res.status(201).json({ restaurant: { id: restaurantId, ...input, status: 'pending', settings } });
+}));
+
+app.patch('/api/restaurants/:restaurantId', requireAuth, requireRole('restaurant', 'admin'), asyncRoute(async (req, res) => {
+  const restaurant = await restaurantAccess(req.user, req.params.restaurantId);
+  const schema = z.object({
+    name: z.string().trim().min(2).max(160).optional(),
+    cuisine: z.string().trim().max(200).optional(),
+    area: z.string().trim().max(120).optional(),
+    city: z.string().trim().max(120).optional(),
+    phone: z.string().trim().max(30).optional(),
+    address: z.string().trim().max(500).optional(),
+    settings: z.record(z.unknown()).optional(),
+    status: req.user.role === 'admin' ? z.enum(['active', 'pending', 'suspended']).optional() : z.never().optional(),
+  }).strict();
+  const input = validate(schema, req.body);
+  const { settings: settingsPatch, ...fields } = input;
+  const columns = { name: 'name', cuisine: 'cuisine', area: 'area', city: 'city', phone: 'phone', address: 'address', status: 'status' };
+  const assignments = [];
+  const values = [];
+  for (const [key, column] of Object.entries(columns)) {
+    if (fields[key] !== undefined) {
+      assignments.push(`${column} = ?`);
+      values.push(fields[key]);
+    }
+  }
+  const settings = settingsPatch ? { ...restaurant.settings, ...settingsPatch } : null;
+  if (settings) {
+    assignments.push('settings = ?');
+    values.push(JSON.stringify(settings));
+  }
+  if (assignments.length) {
+    values.push(restaurant.id);
+    await pool.execute(`UPDATE restaurants SET ${assignments.join(', ')} WHERE id = ?`, values);
+  }
+  await writeAudit(pool, req.user.id, 'restaurant.update', restaurant.id);
+  res.json({ ok: true });
+}));
+
+app.put('/api/restaurants/:restaurantId/menu/:itemId', requireAuth, requireRole('restaurant', 'admin'), asyncRoute(async (req, res) => {
+  await restaurantAccess(req.user, req.params.restaurantId);
+  const schema = z.object({
+    name: z.string().trim().min(1).max(160), category: z.string().trim().min(1).max(80),
+    price: z.number().nonnegative().max(100000), emoji: z.string().max(20).default('🍽️'),
+    desc: z.string().max(1000).default(''), veg: z.boolean().default(true),
+    available: z.boolean().default(true), bestseller: z.boolean().default(false),
+  }).strict();
+  const item = validate(schema, req.body);
+  const itemId = req.params.itemId === 'new' ? id() : req.params.itemId;
+  await pool.execute(
+    `INSERT INTO menu_items (id, restaurant_id, name, category, price, emoji, description, veg, available, bestseller)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE name = VALUES(name), category = VALUES(category), price = VALUES(price),
+       emoji = VALUES(emoji), description = VALUES(description), veg = VALUES(veg),
+       available = VALUES(available), bestseller = VALUES(bestseller)`,
+    [itemId, req.params.restaurantId, item.name, item.category, item.price, item.emoji, item.desc, item.veg, item.available, item.bestseller],
+  );
+  await writeAudit(pool, req.user.id, 'menu.item.upsert', itemId);
+  res.status(req.params.itemId === 'new' ? 201 : 200).json({ item: { id: itemId, restaurantId: req.params.restaurantId, ...item } });
+}));
+
+app.delete('/api/restaurants/:restaurantId/menu/:itemId', requireAuth, requireRole('restaurant', 'admin'), asyncRoute(async (req, res) => {
+  await restaurantAccess(req.user, req.params.restaurantId);
+  const [result] = await pool.execute('DELETE FROM menu_items WHERE id = ? AND restaurant_id = ?', [req.params.itemId, req.params.restaurantId]);
+  if (!result.affectedRows) throw fail(404, 'Menu item not found');
+  await writeAudit(pool, req.user.id, 'menu.item.delete', req.params.itemId);
+  res.status(204).end();
+}));
+
+app.get('/api/orders', requireAuth, asyncRoute(async (req, res) => {
+  let sql = 'SELECT * FROM orders';
+  const values = [];
+  if (req.user.role === 'customer') {
+    sql += ' WHERE user_id = ?';
+    values.push(req.user.id);
+  } else if (req.user.role === 'restaurant') {
+    sql += ' WHERE restaurant_id IN (SELECT id FROM restaurants WHERE owner_id = ?)';
+    values.push(req.user.id);
+  }
+  sql += ' ORDER BY created_at DESC LIMIT 200';
+  const [orders] = await pool.execute(sql, values);
+  const ids = orders.map((order) => order.id);
+  let itemRows = [];
+  if (ids.length) {
+    const marks = ids.map(() => '?').join(',');
+    [itemRows] = await pool.execute(`SELECT * FROM order_items WHERE order_id IN (${marks})`, ids);
+  }
+  const itemsByOrder = new Map();
+  for (const item of itemRows) {
+    const list = itemsByOrder.get(item.order_id) || [];
+    list.push({ itemId: item.menu_item_id, name: item.name, emoji: item.emoji, qty: item.quantity, price: item.unit_price, veg: Boolean(item.veg) });
+    itemsByOrder.set(item.order_id, list);
+  }
+  res.json({ orders: orders.map((order) => ({
+    id: order.id, userId: order.user_id, restaurantId: order.restaurant_id, mode: order.mode,
+    table: order.table_number, address: order.delivery_address, note: order.note, status: order.status,
+    createdAt: new Date(order.created_at).getTime(),
+    items: itemsByOrder.get(order.id) || [],
+    bill: {
+      itemTotal: order.item_total, couponDiscount: order.coupon_discount, serviceCharge: order.service_charge,
+      packaging: order.packaging, delivery: order.delivery_fee, gst: order.gst, gstRate: order.gst_rate,
+      platformFee: order.platform_fee, coinsRedeemed: order.coins_redeemed, walletUsed: order.wallet_used,
+      total: order.total, payable: order.payable,
+    },
+    payment: { method: order.payment_method, status: order.payment_status, txnId: order.transaction_id },
+    rewards: json(order.rewards),
+  })) });
+}));
+
+app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const schema = z.object({
+    restaurantId: z.string().uuid(),
+    lines: z.array(z.object({ itemId: z.string().uuid(), qty: z.number().int().min(1).max(50) })).min(1).max(50),
+    mode: z.enum(['dine-in', 'delivery', 'takeaway']),
+    table: z.string().max(30).optional(),
+    address: z.string().max(500).optional(),
+    note: z.string().max(1000).optional(),
+    couponCode: z.string().trim().max(50).optional(),
+    coinsToUse: z.number().int().nonnegative().default(0),
+    walletToUse: z.number().nonnegative().default(0),
+    paymentMethod: z.enum(['upi', 'card', 'netbanking', 'wallet', 'cash']).default('upi'),
+  });
+  const input = validate(schema, req.body);
+  if (input.mode === 'dine-in' && !input.table) throw fail(400, 'A table number is required for dine-in');
+  if (input.mode === 'delivery' && !input.address) throw fail(400, 'A delivery address is required');
+
+  const connection = await pool.getConnection();
+  let orderId;
+  try {
+    await connection.beginTransaction();
+    const [restaurantRows] = await connection.execute('SELECT id, owner_id, status, settings FROM restaurants WHERE id = ? FOR UPDATE', [input.restaurantId]);
+    const restaurant = restaurantRows[0];
+    if (!restaurant || restaurant.status !== 'active') throw fail(404, 'Restaurant is not available');
+    const settings = json(restaurant.settings);
+    const [platformRows] = await connection.execute("SELECT settings FROM platform_settings WHERE id = 'main'");
+    const platform = platformRows[0] ? json(platformRows[0].settings) : { platformFee: 0, coinValue: 1, onlineCashbackPct: 0, onlineCashbackCap: 0 };
+    const itemIds = [...new Set(input.lines.map((line) => line.itemId))];
+    const marks = itemIds.map(() => '?').join(',');
+    const [menu] = await connection.execute(
+      `SELECT id, name, emoji, price, veg, available FROM menu_items WHERE restaurant_id = ? AND id IN (${marks}) FOR UPDATE`,
+      [input.restaurantId, ...itemIds],
+    );
+    const menuById = new Map(menu.map((item) => [item.id, item]));
+    const lines = input.lines.map((line) => {
+      const item = menuById.get(line.itemId);
+      if (!item || !item.available) throw fail(400, 'One or more items are unavailable');
+      const online = input.mode !== 'dine-in';
+      const price = online ? Math.round(item.price * (1 + Number(settings.online?.priceMarkupPct || 0) / 100)) : item.price;
+      return { item, qty: line.qty, price };
+    });
+    const itemTotal = round(lines.reduce((sum, line) => sum + line.qty * line.price, 0));
+    if (input.mode !== 'dine-in' && itemTotal < Number(settings.online?.minOrder || 0)) throw fail(400, 'Order total is below the restaurant minimum');
+
+    let coupon = null;
+    let couponDiscount = 0;
+    if (input.couponCode) {
+      const [couponRows] = await connection.execute('SELECT * FROM coupons WHERE code = ? AND active = 1 FOR UPDATE', [input.couponCode.toUpperCase()]);
+      coupon = couponRows[0];
+      if (!coupon) throw fail(400, 'Coupon is invalid or inactive');
+      const [redemptions] = await connection.execute('SELECT id FROM coupon_redemptions WHERE coupon_id = ? AND user_id = ? LIMIT 1', [coupon.id, req.user.id]);
+      if ((coupon.user_id && coupon.user_id !== req.user.id) || redemptions.length || (coupon.expires_at && new Date(coupon.expires_at) < new Date())) {
+        throw fail(400, 'Coupon is expired or unavailable for this account');
+      }
+      if (coupon.restaurant_id && coupon.restaurant_id !== input.restaurantId) throw fail(400, 'Coupon is not valid at this restaurant');
+      if (itemTotal < coupon.min_order) throw fail(400, 'Order total does not meet the coupon minimum');
+      const discount = coupon.discount_type === 'percent' ? itemTotal * coupon.value / 100 : coupon.value;
+      couponDiscount = round(Math.min(discount, coupon.max_discount ?? discount, itemTotal));
+    }
+
+    const taxableItems = round(itemTotal - couponDiscount);
+    const online = input.mode !== 'dine-in';
+    const serviceCharge = online ? 0 : round(taxableItems * Number(settings.dineIn?.serviceChargePct || 0) / 100);
+    const packaging = online && itemTotal > 0 ? Number(settings.online?.packagingFee || 0) : 0;
+    const deliveryFee = input.mode === 'delivery' && taxableItems < Number(settings.online?.freeDeliveryAbove || 0)
+      ? Number(settings.online?.deliveryFee || 0) : 0;
+    const gstRate = Number(settings.gstRate || 0);
+    const gst = round((taxableItems + serviceCharge + packaging) * gstRate / 100);
+    const platformFee = online && itemTotal > 0 ? Number(platform.platformFee || 0) : 0;
+    const total = round(taxableItems + serviceCharge + packaging + deliveryFee + gst + platformFee);
+
+    const [userRows] = await connection.execute('SELECT wallet FROM users WHERE id = ? FOR UPDATE', [req.user.id]);
+    const [loyaltyRows] = await connection.execute(
+      'SELECT coins, visits, stamps FROM loyalty_accounts WHERE user_id = ? AND restaurant_id = ? FOR UPDATE',
+      [req.user.id, input.restaurantId],
+    );
+    const loyalty = loyaltyRows[0] || { coins: 0, visits: 0, stamps: 0 };
+    const coinValue = Number(platform.coinValue || 1);
+    const maxCoins = Math.floor(total * Number(settings.loyalty?.maxRedeemPct || 0) / 100 / coinValue);
+    const coinsRedeemed = Math.min(input.coinsToUse, Number(loyalty.coins), maxCoins);
+    const coinsValue = coinsRedeemed * coinValue;
+    const walletUsed = round(Math.min(input.walletToUse, Number(userRows[0].wallet), total - coinsValue));
+    const payable = round(Math.max(0, total - coinsValue - walletUsed));
+
+    orderId = `RP${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
+    const paymentStatus = input.paymentMethod === 'wallet' && payable === 0 ? 'paid' : 'pending';
+    await connection.execute(
+      `INSERT INTO orders
+       (id, user_id, restaurant_id, mode, table_number, delivery_address, note, status, payment_method, payment_status,
+        item_total, coupon_id, coupon_discount, service_charge, packaging, delivery_fee, gst, gst_rate, platform_fee,
+        coins_redeemed, wallet_used, total, payable, rewards)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [orderId, req.user.id, input.restaurantId, input.mode, input.table || null, input.address || null, input.note || null,
+        input.paymentMethod, paymentStatus, itemTotal, coupon?.id || null, couponDiscount, serviceCharge, packaging,
+        deliveryFee, gst, gstRate, platformFee, coinsRedeemed, walletUsed, total, payable, JSON.stringify({ coins: 0, cashback: 0 })],
+    );
+    for (const line of lines) {
+      await connection.execute(
+        `INSERT INTO order_items (id, order_id, menu_item_id, name, emoji, quantity, unit_price, veg)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id(), orderId, line.item.id, line.item.name, line.item.emoji, line.qty, line.price, line.item.veg],
+      );
+    }
+    await connection.execute('UPDATE users SET wallet = wallet - ? WHERE id = ?', [walletUsed, req.user.id]);
+    await connection.execute(
+      `INSERT INTO loyalty_accounts (user_id, restaurant_id, coins, visits, stamps, lifetime_spend)
+       VALUES (?, ?, ?, 0, 0, 0) ON DUPLICATE KEY UPDATE coins = coins - VALUES(coins)`,
+      [req.user.id, input.restaurantId, coinsRedeemed],
+    );
+    if (coupon) {
+      await connection.execute('INSERT INTO coupon_redemptions (id, coupon_id, user_id, order_id) VALUES (?, ?, ?, ?)', [id(), coupon.id, req.user.id, orderId]);
+    }
+    await writeAudit(connection, req.user.id, 'order.create', orderId);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  res.status(201).json({ order: { id: orderId, status: 'placed', paymentStatus: 'pending' } });
+}));
+
+function round(value) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+app.patch('/api/orders/:orderId/status', requireAuth, requireRole('customer', 'restaurant', 'admin'), asyncRoute(async (req, res) => {
+  const input = validate(z.object({ status: z.enum(['accepted', 'preparing', 'ready', 'out_for_delivery', 'completed', 'cancelled']) }), req.body);
+  const allowed = {
+    placed: ['accepted', 'cancelled'], accepted: ['preparing', 'cancelled'],
+    preparing: ['ready', 'cancelled'], ready: ['out_for_delivery', 'completed'],
+    out_for_delivery: ['completed'], completed: [], cancelled: [],
+  };
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [orders] = await connection.execute(
+      `SELECT o.id, o.user_id, o.restaurant_id, o.status AS order_status, o.wallet_used, o.coins_redeemed,
+              o.payment_status, r.owner_id
+       FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+       WHERE o.id = ? FOR UPDATE`,
+      [req.params.orderId],
+    );
+    const order = orders[0];
+    if (!order) throw fail(404, 'Order not found');
+    const ownsOrder = req.user.role === 'customer'
+      ? order.user_id === req.user.id && input.status === 'cancelled'
+      : req.user.role === 'admin' || order.owner_id === req.user.id;
+    if (!ownsOrder) throw fail(403, 'You do not have permission to change this order');
+    if (!allowed[order.order_status]?.includes(input.status)) throw fail(409, 'This order status transition is not allowed');
+
+    await connection.execute('UPDATE orders SET status = ?, payment_status = ? WHERE id = ?', [
+      input.status,
+      input.status === 'cancelled' && order.payment_status === 'paid' ? 'refunded' : order.payment_status,
+      order.id,
+    ]);
+    if (input.status === 'cancelled') {
+      await connection.execute('UPDATE users SET wallet = wallet + ? WHERE id = ?', [order.wallet_used, order.user_id]);
+      if (order.coins_redeemed > 0) {
+        await connection.execute(
+          'UPDATE loyalty_accounts SET coins = coins + ? WHERE user_id = ? AND restaurant_id = ?',
+          [order.coins_redeemed, order.user_id, order.restaurant_id],
+        );
+      }
+      await connection.execute('DELETE FROM coupon_redemptions WHERE order_id = ?', [order.id]);
+    }
+    await writeAudit(connection, req.user.id, `order.status.${input.status}`, order.id);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  res.json({ ok: true, status: input.status });
+}));
+
+app.get('/api/notifications', requireAuth, asyncRoute(async (req, res) => {
+  const [notifications] = await pool.execute(
+    'SELECT id, title, body, is_read AS `read`, created_at AS `at` FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100',
+    [req.user.id],
+  );
+  res.json({ notifications });
+}));
+
+app.patch('/api/notifications/read', requireAuth, asyncRoute(async (req, res) => {
+  await pool.execute('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [req.user.id]);
+  res.json({ ok: true });
+}));
+
+app.use((req, _res, next) => next(fail(404, `Route not found: ${req.method} ${req.path}`)));
+app.use((error, _req, res, _next) => {
+  if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'A record with these details already exists' });
+  if (error.code === 'ER_NO_SUCH_TABLE') {
+    console.error('Database schema is missing:', error.message);
+    return res.status(503).json({ error: 'Database schema is missing. Run database/schema.sql.' });
+  }
+  if (['ECONNREFUSED', 'PROTOCOL_CONNECTION_LOST', 'ER_ACCESS_DENIED_ERROR', 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED', 'HANDSHAKE_SSL_ERROR'].includes(error.code)) {
+    console.error('Database connection failed:', error.message);
+    return res.status(503).json({ error: 'Database connection failed. Check MySQL credentials, TLS settings and server availability.' });
+  }
+  const status = Number(error.status || 500);
+  if (status >= 500) console.error(error);
+  res.status(status).json({ error: status >= 500 ? 'Internal server error' : error.message, ...(error.details ? { details: error.details } : {}) });
+});
+
+app.listen(port, () => console.log(`Repeato API listening on http://localhost:${port}`));
