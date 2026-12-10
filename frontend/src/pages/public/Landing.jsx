@@ -56,30 +56,35 @@ export default function Landing() {
           </div>
 
           {/* Phone mock */}
-          <div className="relative mx-auto w-full max-w-sm">
-            <div className="absolute -left-16 top-48 z-10 hidden sm:flex items-center gap-3 rounded-2xl bg-white p-3 text-ink shadow-2xl">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-500"><Star size={20} /></span>
-              <div><div className="text-xs text-muted">Earn Points</div><div className="font-bold">+60 coins</div></div>
-            </div>
-            <div className="absolute -right-4 bottom-24 z-10 hidden sm:flex items-center gap-3 rounded-2xl bg-white p-3 text-ink shadow-2xl">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-500"><Gift size={20} /></span>
-              <div><div className="text-xs text-muted">Stamp card</div><div className="font-bold">Free Cappuccino</div></div>
+          <div className="relative mx-auto w-full max-w-sm px-2 pb-16 pt-20 sm:px-0">
+            <div className="absolute left-2 top-2 z-10 sm:-left-6">
+              <div className="animate-float flex items-center gap-3 rounded-2xl bg-white p-3 text-ink shadow-2xl">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-500"><Star size={20} /></span>
+                <div><div className="text-xs text-muted">Earn Points</div><div className="font-bold">+60 coins</div></div>
+              </div>
             </div>
             <div className="rounded-[2.5rem] border-[10px] border-ink-700 bg-canvas p-4 text-ink shadow-2xl">
               <div className="rounded-2xl bg-gradient-to-br from-brand-500 to-brand-600 p-4 text-white">
                 <div className="text-xs opacity-80">The Brew House · Gold member</div>
                 <div className="mt-1 text-3xl font-extrabold">248 coins</div>
-                <div className="mt-3 flex gap-1.5">
+                <div className="mt-3 flex flex-wrap gap-1.5">
                   {[1, 2, 3, 4, 5].map((i) => <span key={i} className={`grid h-8 w-8 place-items-center rounded-full ${i < 5 ? 'bg-white text-brand-600' : 'border-2 border-dashed border-white/70'}`}>{i < 5 ? '☕' : '🎁'}</span>)}
                 </div>
                 <div className="mt-2 text-xs opacity-90">1 more visit → Free Cappuccino</div>
               </div>
               {['☕ Cappuccino · ₹220', '🥑 Avocado Toast · ₹320', '🍫 Brownie · ₹180'].map((t) => (
-                <div key={t} className="mt-3 flex items-center justify-between rounded-xl bg-white p-3 text-sm font-semibold shadow-sm">
-                  {t}<span className="rounded-lg bg-brand-500 px-2.5 py-1 text-xs text-white">ADD</span>
+                <div key={t} className="mt-3 flex min-w-0 items-center gap-2 rounded-xl bg-white p-3 text-sm font-semibold shadow-sm">
+                  <span className="min-w-0 flex-1">{t}</span>
+                  <span className="shrink-0 rounded-lg bg-brand-500 px-2.5 py-1 text-xs text-white">ADD</span>
                 </div>
               ))}
               <div className="mt-3 rounded-xl bg-ink p-3 text-center text-sm font-bold text-white">Pay ₹756 · earn +42 coins</div>
+            </div>
+            <div className="absolute bottom-0 right-2 z-10 sm:-right-6">
+              <div className="animate-float-delayed flex items-center gap-3 rounded-2xl bg-white p-3 text-ink shadow-2xl">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-500"><Gift size={20} /></span>
+                <div><div className="text-xs text-muted">Stamp card</div><div className="font-bold">Free Cappuccino</div></div>
+              </div>
             </div>
           </div>
         </div>
