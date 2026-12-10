@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: repeato-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
