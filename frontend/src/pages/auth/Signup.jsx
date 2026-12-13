@@ -5,7 +5,7 @@ import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Field, Input, Segmented } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import AuthShell from './AuthShell.jsx';
-import { GoogleIcon, MicrosoftIcon, OtpInput } from './Login.jsx';
+import { OtpInput } from './Login.jsx';
 
 function strength(p) {
   let s = 0;
@@ -65,11 +65,7 @@ export default function Signup() {
           <Segmented className="mt-5 w-full [&>button]:flex-1 [&>button]:justify-center" value={role} onChange={setRole}
             options={[{ value: 'customer', label: 'I\'m a customer', icon: ShoppingBag }, { value: 'restaurant', label: 'Restaurant partner', icon: Store }]} />
 
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <Button variant="outline" type="button" onClick={() => setForm((f) => ({ ...f, name: f.name || 'Aditi Verma', email: f.email || 'aditi.verma@gmail.com' }))}><GoogleIcon /> Google</Button>
-            <Button variant="outline" type="button" onClick={() => setForm((f) => ({ ...f, name: f.name || 'Aditi Verma', email: f.email || 'aditi.verma@outlook.com' }))}><MicrosoftIcon /> Microsoft</Button>
-          </div>
-          <div className="my-4 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-gray-200" />or with email<span className="h-px flex-1 bg-gray-200" /></div>
+          <div className="my-4 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-gray-200" />with email<span className="h-px flex-1 bg-gray-200" /></div>
 
           <form onSubmit={next} className="space-y-3">
             <Field error={errors.name}><Input icon={User} placeholder={role === 'customer' ? 'Full name' : 'Owner\'s full name'} value={form.name} onChange={set('name')} autoComplete="name" /></Field>

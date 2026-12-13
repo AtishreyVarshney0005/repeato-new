@@ -1,11 +1,13 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { useStore } from './context/StoreContext.jsx';
+import { HOME_FOR } from './lib/navigation.js';
 
 import CustomerLayout from './layouts/CustomerLayout.jsx';
 import DashboardLayout from './layouts/DashboardLayout.jsx';
 
 import Landing from './pages/public/Landing.jsx';
+import LegalPage from './pages/public/LegalPage.jsx';
 import Login from './pages/auth/Login.jsx';
 import Signup from './pages/auth/Signup.jsx';
 
@@ -44,7 +46,7 @@ import AAudit from './pages/admin/AuditLogs.jsx';
 import ASettings from './pages/admin/Settings.jsx';
 import APages from './pages/admin/AppPages.jsx';
 
-export const HOME_FOR = { customer: '/app', restaurant: '/restaurant', admin: '/admin' };
+export { HOME_FOR };
 
 /**
  * Client-side role guard – UX only. Real authorisation MUST be enforced by the
@@ -64,12 +66,50 @@ function ScrollTop() {
   return null;
 }
 
+function ScrollReveal() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    const targets = document.querySelectorAll('#root .card, #root section');
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || !('IntersectionObserver' in window)) return undefined;
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -24px 0px' });
+
+    targets.forEach((target, index) => {
+      target.classList.add('scroll-reveal');
+      target.style.setProperty('--scroll-reveal-delay', `${(index % 4) * 65}ms`);
+      observer.observe(target);
+    });
+
+    return () => {
+      observer.disconnect();
+      targets.forEach((target) => {
+        target.classList.remove('scroll-reveal', 'is-visible');
+        target.style.removeProperty('--scroll-reveal-delay');
+      });
+    };
+  }, [pathname]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <>
       <ScrollTop />
+      <ScrollReveal />
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/privacy-policy" element={<LegalPage type="privacy" />} />
+        <Route path="/terms" element={<LegalPage type="terms" />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
 

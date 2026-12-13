@@ -1,0 +1,132 @@
+import { Link } from 'react-router-dom';
+import { MapPin } from 'lucide-react';
+import { Logo } from './ui/index.jsx';
+import { useStore } from '../context/StoreContext.jsx';
+import { HOME_FOR, PUBLIC_SECTION_LINKS, scrollToPublicSection } from '../lib/navigation.js';
+import './footer.css';
+
+const copyrightYear = new Date().getFullYear();
+const instagramUrl = 'https://www.instagram.com/repeato.online?hvrq=NG1vYm1rYXc2bDd4';
+const linkedinUrl = 'https://www.linkedin.com/company/repeatoonline/posts/?feedView=all';
+
+function InstagramMark() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17.8" cy="6.3" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function LinkedInMark() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <path d="M5.2 7.7a2.1 2.1 0 1 0 0-4.2 2.1 2.1 0 0 0 0 4.2ZM3.4 9h3.6v11H3.4zM9 9h3.5v1.5h.1c.5-.9 1.7-1.9 3.5-1.9 3.7 0 4.4 2.4 4.4 5.5V20h-3.6v-5.2c0-1.3 0-3-1.9-3s-2.2 1.4-2.2 2.9V20H9z" />
+    </svg>
+  );
+}
+
+export default function Footer() {
+  const { currentUser } = useStore();
+  const cta = currentUser ? HOME_FOR[currentUser.role] : '/signup';
+  const footerSections = [
+    {
+      title: 'Quick Links',
+      links: [
+        { name: 'Home', sectionId: 'top' },
+        ...PUBLIC_SECTION_LINKS.map((section) => ({ name: section.label, sectionId: section.id })),
+      ],
+    },
+    {
+      title: 'For Customers',
+      links: [
+        { name: 'Login', path: '/login' },
+        { name: currentUser ? 'Open app' : 'Get Started', path: cta },
+      ],
+    },
+    {
+      title: 'Restaurant Partners',
+      links: [
+        { name: 'Partner With Us', path: '/signup?role=restaurant' },
+        { name: 'Partner Login', path: '/login' },
+      ],
+    },
+  ];
+
+  return (
+    <footer className="repeato-footer">
+      <div className="footer-container">
+        <div className="footer-brand">
+          <div className="footer-brand-logo">
+            <Logo dark size="lg" className="footer-wordmark" />
+          </div>
+          <h4>Order. Earn. Repeat.</h4>
+          <p>
+            Enjoy your favourite food, discover restaurants, and earn exciting
+            rewards on your orders.
+          </p>
+          <div className="footer-social">
+            <a
+              href={instagramUrl}
+              aria-label="Instagram"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <InstagramMark />
+            </a>
+            <a
+              href={linkedinUrl}
+              aria-label="LinkedIn"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <LinkedInMark />
+            </a>
+          </div>
+        </div>
+
+        {footerSections.map((section) => (
+          <div className="footer-section" key={section.title}>
+            <h3>{section.title}</h3>
+            <ul>
+              {section.links.map((link) => (
+                <li key={link.name}>
+                  {link.sectionId ? (
+                    <a
+                      href={`#${link.sectionId}`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        scrollToPublicSection(link.sectionId);
+                      }}
+                    >
+                      {link.name}
+                    </a>
+                  ) : (
+                    <Link to={link.path}>{link.name}</Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+
+        <div className="footer-section footer-contact">
+          <h3>Contact Us</h3>
+          <p>
+            <MapPin size={16} aria-hidden="true" />
+            <span>Bengaluru, India</span>
+          </p>
+        </div>
+      </div>
+
+      <div className="footer-bottom">
+        <p>© {copyrightYear} Repeato. All rights reserved.</p>
+        <div className="footer-legal">
+          <Link to="/privacy-policy">Privacy Policy</Link>
+          <Link to="/terms">Terms &amp; Conditions</Link>
+        </div>
+      </div>
+    </footer>
+  );
+}

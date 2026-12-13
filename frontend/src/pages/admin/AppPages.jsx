@@ -12,7 +12,7 @@ export default function APages() {
   const groups = [
     {
       title: 'Public', as: null, pages: [
-        ['Landing page', '/'], ['Login (passkey, OTP, Google, Microsoft)', '/login'], ['Sign up', '/signup'], ['Restaurant partner sign-up', '/signup?role=restaurant'],
+        ['Landing page', '/'], ['Login (passkey, OTP)', '/login'], ['Sign up', '/signup'], ['Restaurant partner sign-up', '/signup?role=restaurant'],
       ],
     },
     {

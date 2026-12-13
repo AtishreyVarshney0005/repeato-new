@@ -6,7 +6,7 @@ Responsive front-end prototype (mobile + web) with dummy data, covering the full
 
 ## Node.js + MySQL backend
 
-A separate Express API and MySQL schema are available in `../backend` and `../database/schema.sql`. See [backend setup](../backend/README.md) for database configuration, startup instructions and implemented routes. The frontend still uses its local demo store; it is not connected to the API yet.
+A separate Express API and MySQL schema are available in `../backend` and `../database/schema.sql`. The frontend still uses its local demo store; it is not connected to the API yet. See [backend setup](../backend/README.md) for database configuration and implemented routes.
 
 ## Quick start
 
@@ -17,7 +17,7 @@ npm run build      # production build in dist/
 npm run preview    # serve the build
 ```
 
-Node 18+ required. All data lives in the browser (localStorage). Use **Profile → Reset demo data** or **Admin → Settings → Reset** to start fresh.
+Node 18+ required. Demo app data lives in the browser (localStorage). Use **Profile → Reset demo data** or **Admin → Settings → Reset** to start fresh.
 
 ### Demo accounts (password `demo123`)
 
@@ -27,7 +27,7 @@ Node 18+ required. All data lives in the browser (localStorage). Use **Profile �
 | Restaurant owner | owner@brewhouse.in | 98450 11223 |
 | Admin | admin@repeato.app | — |
 
-The login page also has one-tap demo buttons, a simulated **passkey** (Face ID / fingerprint) sign-in, and simulated **Google / Microsoft** sign-in.
+The login page also has one-tap demo buttons and a simulated **passkey** (Face ID / fingerprint) sign-in.
 
 ## Tech stack
 
@@ -41,7 +41,7 @@ The login page also has one-tap demo buttons, a simulated **passkey** (Face ID /
 
 ### Customer
 1. **Sign up** with email or mobile, then verify by OTP. New customers get ₹100 wallet credit and the code `WELCOME50`.
-2. **Sign in** with a passkey, email + password, mobile OTP, or Google / Microsoft.
+2. **Sign in** with a passkey, email + password, or mobile OTP.
 3. **Select cafes** they've visited (onboarding), or **scan a table QR**. Scanning opens the dine-in menu with the table already filled in.
 4. **Menu**: switch between Dine-in, Delivery and Takeaway. Online prices include the restaurant's markup. Filters: veg, category, search.
 5. **Cart & checkout**: pick a table or address, add cooking notes, apply a coupon, use restaurant coins (capped at a max %), use the wallet, and see the full bill (service charge, packaging, delivery, platform fee, GST split into CGST/SGST).
@@ -111,7 +111,7 @@ Rewards: `floor((item total − coupon)/100) × coinsPer100 × tier multiplier �
 
 | Store action | Endpoint |
 |---|---|
-| login / loginWithIdentity | `POST /auth/login`, `POST /auth/otp/send`, `POST /auth/otp/verify`, `POST /auth/webauthn/*`, `GET /auth/oauth/{google,microsoft}` |
+| login / loginWithIdentity | `POST /auth/login`, `POST /auth/otp/send`, `POST /auth/otp/verify`, `POST /auth/webauthn/*` |
 | signup | `POST /auth/signup` |
 | placeOrder | `POST /orders` (server recomputes the bill and rewards), `POST /payments/intent`, payment-gateway webhook |
 | updateOrderStatus | `PATCH /orders/:id/status` |

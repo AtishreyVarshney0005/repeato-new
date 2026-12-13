@@ -2,8 +2,9 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, PlayCircle, Megaphone, Gift, BarChart3, TrendingUp, Check, Coins, Repeat, QrCode, Store, Star, Menu } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Logo } from '../../components/ui/index.jsx';
+import Footer from '../../components/Footer.jsx';
 import { useStore } from '../../context/StoreContext.jsx';
-import { HOME_FOR } from '../../App.jsx';
+import { HOME_FOR, PUBLIC_SECTION_LINKS, scrollToPublicSection } from '../../lib/navigation.js';
 
 export default function Landing() {
   const { currentUser } = useStore();
@@ -13,27 +14,63 @@ export default function Landing() {
   return (
     <div className="bg-white">
       {/* Hero */}
-      <section className="relative overflow-hidden bg-ink text-white">
+      <section id="top" className="relative overflow-hidden bg-ink text-white">
         <div className="absolute -right-40 -top-40 h-[520px] w-[520px] rounded-full bg-brand-500/30 blur-3xl" />
         <div className="absolute -bottom-32 right-10 h-72 w-[700px] rotate-[-12deg] rounded-full bg-brand-500/70 blur-2xl" />
         <header className="relative mx-auto flex h-20 max-w-6xl items-center px-4">
           <Logo dark />
           <nav className="ml-10 hidden md:flex gap-7 text-sm text-gray-300">
-            <a href="#features" className="hover:text-white">Features</a>
-            <a href="#how" className="hover:text-white">How it works</a>
-            <a href="#restaurants" className="hover:text-white">For Restaurants</a>
-            <a href="#demo" className="hover:text-white">Demo</a>
+            {PUBLIC_SECTION_LINKS.map((section) => (
+              <a
+                key={section.id}
+                href={`#${section.id}`}
+                className="hover:text-white"
+                onClick={(event) => {
+                  event.preventDefault();
+                  scrollToPublicSection(section.id);
+                }}
+              >
+                {section.label}
+              </a>
+            ))}
           </nav>
           <div className="ml-auto hidden sm:flex gap-2">
             <Link to="/login"><Button variant="outline" className="!bg-transparent !text-white border-white/30 hover:!bg-white/10">Login</Button></Link>
             <Link to={cta}><Button>{currentUser ? 'Open app' : 'Get Started'}</Button></Link>
           </div>
-          <button className="ml-auto sm:hidden p-2" onClick={() => setMobileNav((v) => !v)} aria-label="Menu"><Menu /></button>
+          <button
+            type="button"
+            className="ml-auto sm:hidden p-2"
+            onClick={() => setMobileNav((v) => !v)}
+            aria-label="Menu"
+            aria-expanded={mobileNav}
+            aria-controls="mobile-landing-nav"
+          >
+            <Menu />
+          </button>
         </header>
         {mobileNav && (
-          <div className="relative mx-4 mb-4 flex flex-col gap-2 rounded-2xl bg-white/10 p-3 sm:hidden">
-            <Link to="/login"><Button variant="outline" className="w-full !bg-transparent !text-white border-white/30">Login</Button></Link>
-            <Link to={cta}><Button className="w-full">Get Started</Button></Link>
+          <div id="mobile-landing-nav" className="relative mx-4 mb-4 flex flex-col gap-2 rounded-2xl bg-white/10 p-3 sm:hidden">
+            {PUBLIC_SECTION_LINKS.map((section) => (
+              <a
+                key={section.id}
+                href={`#${section.id}`}
+                className="rounded-xl px-3 py-2 text-sm text-gray-200 hover:bg-white/10 hover:text-white"
+                onClick={(event) => {
+                  event.preventDefault();
+                  setMobileNav(false);
+                  window.setTimeout(() => scrollToPublicSection(section.id), 0);
+                }}
+              >
+                {section.label}
+              </a>
+            ))}
+            <Link to="/login" onClick={() => setMobileNav(false)}>
+              <Button variant="outline" className="w-full !bg-transparent !text-white border-white/30">Login</Button>
+            </Link>
+            <Link to={cta} onClick={() => setMobileNav(false)}>
+              <Button className="w-full">{currentUser ? 'Open app' : 'Get Started'}</Button>
+            </Link>
           </div>
         )}
 
@@ -46,7 +83,15 @@ export default function Landing() {
             <p className="mt-4 max-w-md text-gray-300">Order at the table or online, pay your way, and earn coins, stamps and coupons that bring you back to the places you love.</p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link to={cta}><Button size="lg" iconRight={ArrowRight}>Start Free</Button></Link>
-              <a href="#demo"><Button size="lg" variant="ghost" icon={PlayCircle} className="!text-white hover:!bg-white/10">Try the demo</Button></a>
+              <Button
+                size="lg"
+                variant="ghost"
+                icon={PlayCircle}
+                className="!text-white hover:!bg-white/10"
+                onClick={() => scrollToPublicSection('demo')}
+              >
+                Try the demo
+              </Button>
             </div>
             <div className="mt-8 flex items-center gap-6 text-sm text-gray-400">
               <div><b className="block text-2xl text-white">10k+</b>businesses</div>
@@ -121,7 +166,7 @@ export default function Landing() {
               [Coins, '3. Pay & earn', 'UPI, card, wallet or cash. Every order earns coins.'],
               [Repeat, '4. Come back', 'Redeem coins & stamps on your next visit.'],
             ].map(([I, t, d]) => (
-              <div key={t} className="relative rounded-2xl bg-white p-6 shadow-card">
+              <div key={t} className="card relative p-6">
                 <I className="text-brand-500" />
                 <h3 className="mt-3 font-bold">{t}</h3>
                 <p className="mt-1 text-sm text-muted">{d}</p>
@@ -178,13 +223,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <footer className="border-t">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
-          <Logo size="sm" />
-          <span>© 2026 Repeato. All rights reserved.</span>
-          <div className="flex gap-4"><a href="#features">Terms</a><a href="#features">Privacy</a></div>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 }

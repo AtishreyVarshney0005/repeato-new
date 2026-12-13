@@ -138,9 +138,134 @@ app.post('/api/auth/login', authLimiter, asyncRoute(async (req, res) => {
   res.json({ user, token: issueToken(user) });
 }));
 
+app.post('/api/auth/change-password', requireAuth, authLimiter, asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: z.string().min(8).max(128),
+  }), req.body);
+  const [rows] = await pool.execute('SELECT password_hash FROM users WHERE id = ? LIMIT 1', [req.user.id]);
+  if (!rows.length || !(await bcrypt.compare(input.currentPassword, rows[0].password_hash))) {
+    throw fail(400, 'Current password is incorrect');
+  }
+  const passwordHash = await bcrypt.hash(input.newPassword, 12);
+  await pool.execute('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, req.user.id]);
+  await writeAudit(pool, req.user.id, 'user.password.change');
+  res.json({ ok: true });
+}));
+
 app.get('/api/me', requireAuth, asyncRoute(async (req, res) => {
   const [rows] = await pool.execute(`SELECT ${userFields} FROM users WHERE id = ?`, [req.user.id]);
   res.json({ user: rows[0] });
+}));
+
+app.patch('/api/me', requireAuth, asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    name: z.string().trim().min(2).max(120).optional(),
+    phone: z.string().trim().max(30).nullable().optional(),
+  }).strict().refine((value) => Object.keys(value).length > 0, 'At least one field is required'), req.body);
+  const columns = { name: 'name', phone: 'phone' };
+  const fields = Object.keys(input);
+  const assignments = fields.map((field) => `${columns[field]} = ?`).join(', ');
+  await pool.execute(
+    `UPDATE users SET ${assignments} WHERE id = ?`,
+    [...fields.map((field) => input[field]), req.user.id],
+  );
+  const [rows] = await pool.execute(`SELECT ${userFields} FROM users WHERE id = ?`, [req.user.id]);
+  await writeAudit(pool, req.user.id, 'user.profile.update');
+  res.json({ user: rows[0] });
+}));
+
+app.get('/api/addresses', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const [addresses] = await pool.execute(
+    'SELECT id, label, address FROM user_addresses WHERE user_id = ? ORDER BY created_at DESC',
+    [req.user.id],
+  );
+  res.json({ addresses });
+}));
+
+app.post('/api/addresses', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    label: z.string().trim().min(1).max(60),
+    address: z.string().trim().min(4).max(500),
+  }), req.body);
+  const address = { id: id(), ...input };
+  await pool.execute(
+    'INSERT INTO user_addresses (id, user_id, label, address) VALUES (?, ?, ?, ?)',
+    [address.id, req.user.id, address.label, address.address],
+  );
+  res.status(201).json({ address });
+}));
+
+app.patch('/api/addresses/:addressId', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    label: z.string().trim().min(1).max(60).optional(),
+    address: z.string().trim().min(4).max(500).optional(),
+  }).refine((value) => Object.keys(value).length > 0, 'At least one field is required'), req.body);
+  const [existing] = await pool.execute(
+    'SELECT id FROM user_addresses WHERE id = ? AND user_id = ? LIMIT 1',
+    [req.params.addressId, req.user.id],
+  );
+  if (!existing.length) throw fail(404, 'Address not found');
+  const fields = Object.keys(input);
+  const assignments = fields.map((field) => `${field} = ?`).join(', ');
+  await pool.execute(
+    `UPDATE user_addresses SET ${assignments} WHERE id = ? AND user_id = ?`,
+    [...fields.map((field) => input[field]), req.params.addressId, req.user.id],
+  );
+  const [rows] = await pool.execute(
+    'SELECT id, label, address FROM user_addresses WHERE id = ? AND user_id = ?',
+    [req.params.addressId, req.user.id],
+  );
+  res.json({ address: rows[0] });
+}));
+
+app.delete('/api/addresses/:addressId', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const [result] = await pool.execute(
+    'DELETE FROM user_addresses WHERE id = ? AND user_id = ?',
+    [req.params.addressId, req.user.id],
+  );
+  if (!result.affectedRows) throw fail(404, 'Address not found');
+  res.status(204).end();
+}));
+
+app.get('/api/loyalty', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const [accountRows] = await pool.execute(
+    `SELECT la.restaurant_id AS restaurantId, r.name AS restaurantName, la.coins, la.visits,
+            la.stamps, la.lifetime_spend AS lifetimeSpend, la.last_visit AS lastVisit
+     FROM loyalty_accounts la JOIN restaurants r ON r.id = la.restaurant_id
+     WHERE la.user_id = ? ORDER BY la.last_visit DESC, r.name`,
+    [req.user.id],
+  );
+  const [settingsRows] = await pool.execute("SELECT settings FROM platform_settings WHERE id = 'main'");
+  const platform = settingsRows[0] ? json(settingsRows[0].settings) : {};
+  const tiers = Array.isArray(platform.tiers) ? [...platform.tiers].sort((a, b) => a.minVisits - b.minVisits) : [];
+  const loyalty = accountRows.map((account) => {
+    const tier = tiers.reduce((current, candidate) => (
+      account.visits >= candidate.minVisits ? candidate : current
+    ), tiers[0] || null);
+    return { ...account, coins: Number(account.coins), tier: tier?.name || 'Bronze' };
+  });
+  res.json({ loyalty });
+}));
+
+app.get('/api/coupons', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const restaurantId = req.query.restaurantId
+    ? validate(z.string().uuid(), String(req.query.restaurantId))
+    : null;
+  const [coupons] = await pool.execute(
+    `SELECT c.id, c.code, c.title, c.restaurant_id AS restaurantId, c.discount_type AS discountType,
+            c.value, c.min_order AS minOrder, c.max_discount AS maxDiscount, c.expires_at AS expiresAt
+     FROM coupons c
+     WHERE c.active = 1 AND (c.expires_at IS NULL OR c.expires_at > NOW())
+       AND (c.user_id IS NULL OR c.user_id = ?)
+       AND (c.restaurant_id IS NULL OR c.restaurant_id = ?)
+       AND NOT EXISTS (
+         SELECT 1 FROM coupon_redemptions cr WHERE cr.coupon_id = c.id AND cr.user_id = ?
+       )
+     ORDER BY c.expires_at IS NULL, c.expires_at, c.code`,
+    [req.user.id, restaurantId, req.user.id],
+  );
+  res.json({ coupons });
 }));
 
 app.get('/api/restaurants', asyncRoute(async (req, res) => {
@@ -255,6 +380,160 @@ app.delete('/api/restaurants/:restaurantId/menu/:itemId', requireAuth, requireRo
   res.status(204).end();
 }));
 
+app.get('/api/restaurant/profile', requireAuth, requireRole('restaurant'), asyncRoute(async (req, res) => {
+  const [restaurants] = await pool.execute(
+    `SELECT id, name, type, cuisine, area, city, rating, rating_count AS ratingCount, emoji, cover,
+            cost_for_two AS costForTwo, eta, status, phone, address, settings, joined_at AS joinedAt
+     FROM restaurants WHERE owner_id = ? ORDER BY joined_at DESC`,
+    [req.user.id],
+  );
+  res.json({ restaurants: restaurants.map((restaurant) => ({ ...restaurant, settings: json(restaurant.settings) })) });
+}));
+
+app.get('/api/restaurant/dashboard', requireAuth, requireRole('restaurant'), asyncRoute(async (req, res) => {
+  const [rows] = await pool.execute(
+    `SELECT COUNT(o.id) AS orders,
+            COALESCE(SUM(o.status IN ('placed', 'accepted', 'preparing', 'ready', 'out_for_delivery')), 0) AS openOrders,
+            COALESCE(SUM(o.status = 'completed'), 0) AS completedOrders,
+            COALESCE(SUM(CASE WHEN o.payment_status = 'paid' THEN o.payable ELSE 0 END), 0) AS revenue
+     FROM restaurants r LEFT JOIN orders o ON o.restaurant_id = r.id
+     WHERE r.owner_id = ?`,
+    [req.user.id],
+  );
+  const [topItems] = await pool.execute(
+    `SELECT oi.menu_item_id AS itemId, oi.name, SUM(oi.quantity) AS quantity,
+            SUM(oi.quantity * oi.unit_price) AS revenue
+     FROM order_items oi JOIN orders o ON o.id = oi.order_id
+     JOIN restaurants r ON r.id = o.restaurant_id
+     WHERE r.owner_id = ? AND o.status = 'completed'
+     GROUP BY oi.menu_item_id, oi.name ORDER BY quantity DESC LIMIT 10`,
+    [req.user.id],
+  );
+  res.json({ summary: rows[0], topItems });
+}));
+
+app.get('/api/restaurant/customers', requireAuth, requireRole('restaurant'), asyncRoute(async (req, res) => {
+  const [customers] = await pool.execute(
+    `SELECT u.id, u.name, u.email, u.phone,
+            COUNT(CASE WHEN o.status <> 'cancelled' THEN o.id END) AS orders,
+            COALESCE(SUM(CASE WHEN o.payment_status = 'paid' AND o.status <> 'cancelled'
+                              THEN o.item_total ELSE 0 END), 0) AS spend,
+            MAX(o.created_at) AS lastOrder,
+            COALESCE(la.coins, 0) AS coins, COALESCE(la.visits, 0) AS visits,
+            COALESCE(la.stamps, 0) AS stamps
+     FROM restaurants r JOIN orders o ON o.restaurant_id = r.id
+     JOIN users u ON u.id = o.user_id
+     LEFT JOIN loyalty_accounts la ON la.user_id = u.id AND la.restaurant_id = r.id
+     WHERE r.owner_id = ? GROUP BY u.id ORDER BY lastOrder DESC LIMIT 200`,
+    [req.user.id],
+  );
+  res.json({ customers });
+}));
+
+app.get('/api/restaurants/:restaurantId/campaigns', asyncRoute(async (req, res) => {
+  const [campaigns] = await pool.execute(
+    `SELECT c.id, c.restaurant_id AS restaurantId, c.name, c.type, c.description, c.coupon_id AS couponId,
+            c.audience, c.starts_at AS startsAt, c.ends_at AS endsAt, c.status, c.reach, c.redeemed,
+            c.created_at AS createdAt
+     FROM campaigns c JOIN restaurants r ON r.id = c.restaurant_id
+     WHERE c.restaurant_id = ? AND r.status = 'active' AND c.status IN ('active', 'scheduled')
+       AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at > NOW())
+     ORDER BY c.created_at DESC`,
+    [req.params.restaurantId],
+  );
+  res.json({ campaigns });
+}));
+
+app.get('/api/campaigns', requireAuth, asyncRoute(async (req, res) => {
+  let filter = '';
+  const values = [];
+  if (req.user.role === 'customer') {
+    filter = `WHERE r.status = 'active' AND c.status = 'active'
+      AND (c.starts_at IS NULL OR c.starts_at <= NOW()) AND (c.ends_at IS NULL OR c.ends_at > NOW())`;
+  } else if (req.user.role === 'restaurant') {
+    filter = 'WHERE r.owner_id = ?';
+    values.push(req.user.id);
+  }
+  const [campaigns] = await pool.execute(
+    `SELECT c.id, c.restaurant_id AS restaurantId, r.name AS restaurantName, c.name, c.type,
+            c.description, c.coupon_id AS couponId, c.audience, c.starts_at AS startsAt,
+            c.ends_at AS endsAt, c.status, c.reach, c.redeemed, c.created_at AS createdAt
+     FROM campaigns c JOIN restaurants r ON r.id = c.restaurant_id
+     ${filter} ORDER BY c.created_at DESC LIMIT 200`,
+    values,
+  );
+  res.json({ campaigns });
+}));
+
+app.post('/api/restaurants/:restaurantId/campaigns', requireAuth, requireRole('restaurant', 'admin'), asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    name: z.string().trim().min(2).max(160),
+    type: z.string().trim().min(1).max(40),
+    description: z.string().trim().max(1000).default(''),
+    couponId: z.string().uuid().optional(),
+    audience: z.string().trim().min(1).max(40).default('all'),
+    startsAt: z.string().datetime().optional(),
+    endsAt: z.string().datetime().optional(),
+  }), req.body);
+  const restaurant = await restaurantAccess(req.user, req.params.restaurantId);
+  if (input.couponId) {
+    const [coupons] = await pool.execute(
+      'SELECT id FROM coupons WHERE id = ? AND (restaurant_id IS NULL OR restaurant_id = ?) LIMIT 1',
+      [input.couponId, restaurant.id],
+    );
+    if (!coupons.length) throw fail(400, 'Coupon is not available for this restaurant');
+  }
+  if (input.startsAt && input.endsAt && new Date(input.endsAt) <= new Date(input.startsAt)) {
+    throw fail(400, 'Campaign end time must be after its start time');
+  }
+  const startsAt = input.startsAt ? new Date(input.startsAt) : null;
+  const endsAt = input.endsAt ? new Date(input.endsAt) : null;
+  const status = endsAt && endsAt <= new Date()
+    ? 'ended'
+    : startsAt && startsAt > new Date() ? 'scheduled' : 'active';
+  const campaignId = id();
+  await pool.execute(
+    `INSERT INTO campaigns (id, restaurant_id, name, type, description, coupon_id, audience, starts_at, ends_at, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [campaignId, restaurant.id, input.name, input.type, input.description, input.couponId || null,
+      input.audience, startsAt, endsAt, status],
+  );
+  await writeAudit(pool, req.user.id, 'campaign.create', campaignId);
+  res.status(201).json({ campaign: { id: campaignId, restaurantId: restaurant.id, ...input, status, reach: 0, redeemed: 0 } });
+}));
+
+app.patch('/api/campaigns/:campaignId', requireAuth, requireRole('restaurant', 'admin'), asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    status: z.enum(['active', 'paused', 'ended']).optional(),
+    name: z.string().trim().min(2).max(160).optional(),
+    description: z.string().trim().max(1000).optional(),
+    audience: z.string().trim().min(1).max(40).optional(),
+    startsAt: z.string().datetime().nullable().optional(),
+    endsAt: z.string().datetime().nullable().optional(),
+  }).strict().refine((value) => Object.keys(value).length > 0, 'At least one field is required'), req.body);
+  const [rows] = await pool.execute(
+    `SELECT c.id, c.restaurant_id AS restaurantId, c.starts_at AS startsAt, c.ends_at AS endsAt
+     FROM campaigns c JOIN restaurants r ON r.id = c.restaurant_id
+     WHERE c.id = ? AND (? = 'admin' OR r.owner_id = ?) LIMIT 1`,
+    [req.params.campaignId, req.user.role, req.user.id],
+  );
+  const campaign = rows[0];
+  if (!campaign) throw fail(404, 'Campaign not found');
+  const start = input.startsAt === undefined ? campaign.startsAt : input.startsAt;
+  const end = input.endsAt === undefined ? campaign.endsAt : input.endsAt;
+  if (start && end && new Date(end) <= new Date(start)) throw fail(400, 'Campaign end time must be after its start time');
+  const columns = { status: 'status', name: 'name', description: 'description', audience: 'audience', startsAt: 'starts_at', endsAt: 'ends_at' };
+  const fields = Object.keys(input);
+  const assignments = fields.map((field) => `${columns[field]} = ?`).join(', ');
+  const values = fields.map((field) => {
+    if (field === 'startsAt' || field === 'endsAt') return input[field] ? new Date(input[field]) : null;
+    return input[field];
+  });
+  await pool.execute(`UPDATE campaigns SET ${assignments} WHERE id = ?`, [...values, campaign.id]);
+  await writeAudit(pool, req.user.id, `campaign.update`, campaign.id);
+  res.json({ ok: true });
+}));
+
 app.get('/api/orders', requireAuth, asyncRoute(async (req, res) => {
   let sql = 'SELECT * FROM orders';
   const values = [];
@@ -314,6 +593,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
 
   const connection = await pool.getConnection();
   let orderId;
+  let paymentStatus;
   try {
     await connection.beginTransaction();
     const [restaurantRows] = await connection.execute('SELECT id, owner_id, status, settings FROM restaurants WHERE id = ? FOR UPDATE', [input.restaurantId]);
@@ -378,9 +658,12 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
     const coinsValue = coinsRedeemed * coinValue;
     const walletUsed = round(Math.min(input.walletToUse, Number(userRows[0].wallet), total - coinsValue));
     const payable = round(Math.max(0, total - coinsValue - walletUsed));
+    if (input.paymentMethod === 'wallet' && payable > 0) {
+      throw fail(400, 'Wallet balance does not cover the remaining amount');
+    }
 
     orderId = `RP${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
-    const paymentStatus = input.paymentMethod === 'wallet' && payable === 0 ? 'paid' : 'pending';
+    paymentStatus = input.paymentMethod === 'wallet' && payable === 0 ? 'paid' : 'pending';
     await connection.execute(
       `INSERT INTO orders
        (id, user_id, restaurant_id, mode, table_number, delivery_address, note, status, payment_method, payment_status,
@@ -406,6 +689,11 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
     );
     if (coupon) {
       await connection.execute('INSERT INTO coupon_redemptions (id, coupon_id, user_id, order_id) VALUES (?, ?, ?, ?)', [id(), coupon.id, req.user.id, orderId]);
+      await connection.execute(
+        `UPDATE campaigns SET redeemed = redeemed + 1
+         WHERE coupon_id = ? AND restaurant_id = ? AND status = 'active'`,
+        [coupon.id, input.restaurantId],
+      );
     }
     await writeAudit(connection, req.user.id, 'order.create', orderId);
     await connection.commit();
@@ -415,7 +703,97 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
   } finally {
     connection.release();
   }
-  res.status(201).json({ order: { id: orderId, status: 'placed', paymentStatus: 'pending' } });
+  res.status(201).json({ order: { id: orderId, status: 'placed', paymentStatus } });
+}));
+
+app.get('/api/orders/:orderId', requireAuth, asyncRoute(async (req, res) => {
+  let access = '1 = 1';
+  const values = [req.params.orderId];
+  if (req.user.role === 'customer') {
+    access = 'o.user_id = ?';
+    values.push(req.user.id);
+  } else if (req.user.role === 'restaurant') {
+    access = 'r.owner_id = ?';
+    values.push(req.user.id);
+  }
+  const [rows] = await pool.execute(
+    `SELECT o.*, r.name AS restaurant_name
+     FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+     WHERE o.id = ? AND ${access} LIMIT 1`,
+    values,
+  );
+  const order = rows[0];
+  if (!order) throw fail(404, 'Order not found');
+  const [items] = await pool.execute(
+    `SELECT menu_item_id AS itemId, name, emoji, quantity AS qty, unit_price AS price, veg
+     FROM order_items WHERE order_id = ? ORDER BY name`,
+    [order.id],
+  );
+  res.json({
+    order: {
+      id: order.id,
+      userId: order.user_id,
+      restaurantId: order.restaurant_id,
+      restaurantName: order.restaurant_name,
+      mode: order.mode,
+      table: order.table_number,
+      address: order.delivery_address,
+      note: order.note,
+      status: order.status,
+      rating: order.rating,
+      createdAt: new Date(order.created_at).getTime(),
+      items: items.map((item) => ({ ...item, veg: Boolean(item.veg) })),
+      bill: {
+        itemTotal: order.item_total,
+        couponDiscount: order.coupon_discount,
+        serviceCharge: order.service_charge,
+        packaging: order.packaging,
+        delivery: order.delivery_fee,
+        gst: order.gst,
+        gstRate: order.gst_rate,
+        platformFee: order.platform_fee,
+        coinsRedeemed: order.coins_redeemed,
+        walletUsed: order.wallet_used,
+        total: order.total,
+        payable: order.payable,
+      },
+      payment: { method: order.payment_method, status: order.payment_status, txnId: order.transaction_id },
+      rewards: json(order.rewards),
+    },
+  });
+}));
+
+app.post('/api/orders/:orderId/rating', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const { rating } = validate(z.object({ rating: z.number().int().min(1).max(5) }), req.body);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute(
+      'SELECT id, restaurant_id, status, rating FROM orders WHERE id = ? AND user_id = ? FOR UPDATE',
+      [req.params.orderId, req.user.id],
+    );
+    const order = rows[0];
+    if (!order) throw fail(404, 'Order not found');
+    if (order.status !== 'completed') throw fail(409, 'Only completed orders can be rated');
+    if (order.rating !== null) throw fail(409, 'This order has already been rated');
+    await connection.execute('UPDATE orders SET rating = ? WHERE id = ?', [rating, order.id]);
+    const [aggregates] = await connection.execute(
+      'SELECT ROUND(AVG(rating), 2) AS rating, COUNT(*) AS ratingCount FROM orders WHERE restaurant_id = ? AND rating IS NOT NULL',
+      [order.restaurant_id],
+    );
+    await connection.execute(
+      'UPDATE restaurants SET rating = ?, rating_count = ? WHERE id = ?',
+      [aggregates[0].rating, aggregates[0].ratingCount, order.restaurant_id],
+    );
+    await writeAudit(connection, req.user.id, 'order.rate', order.id);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  res.status(201).json({ rating });
 }));
 
 function round(value) {
@@ -434,7 +812,8 @@ app.patch('/api/orders/:orderId/status', requireAuth, requireRole('customer', 'r
     await connection.beginTransaction();
     const [orders] = await connection.execute(
       `SELECT o.id, o.user_id, o.restaurant_id, o.status AS order_status, o.wallet_used, o.coins_redeemed,
-              o.payment_status, r.owner_id
+              o.payment_status, o.payment_method, o.payable, o.mode, o.item_total,
+              o.rewards, r.owner_id
        FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
        WHERE o.id = ? FOR UPDATE`,
       [req.params.orderId],
@@ -447,11 +826,76 @@ app.patch('/api/orders/:orderId/status', requireAuth, requireRole('customer', 'r
     if (!ownsOrder) throw fail(403, 'You do not have permission to change this order');
     if (!allowed[order.order_status]?.includes(input.status)) throw fail(409, 'This order status transition is not allowed');
 
+    let paymentStatus = order.payment_status;
+    if (input.status === 'completed' && order.payment_method === 'cash' && paymentStatus === 'pending') {
+      paymentStatus = 'paid';
+    }
+    if (input.status === 'completed' && paymentStatus !== 'paid') {
+      throw fail(409, 'Payment must be confirmed before completing this order');
+    }
     await connection.execute('UPDATE orders SET status = ?, payment_status = ? WHERE id = ?', [
       input.status,
-      input.status === 'cancelled' && order.payment_status === 'paid' ? 'refunded' : order.payment_status,
+      input.status === 'cancelled' && paymentStatus === 'paid' ? 'refunded' : paymentStatus,
       order.id,
     ]);
+    if (input.status === 'completed') {
+      const [restaurantRows] = await connection.execute(
+        'SELECT settings FROM restaurants WHERE id = ? FOR UPDATE',
+        [order.restaurant_id],
+      );
+      const settings = json(restaurantRows[0].settings);
+      const [platformRows] = await connection.execute("SELECT settings FROM platform_settings WHERE id = 'main'");
+      const platform = platformRows[0] ? json(platformRows[0].settings) : {};
+      const [loyaltyRows] = await connection.execute(
+        'SELECT coins, visits, stamps FROM loyalty_accounts WHERE user_id = ? AND restaurant_id = ? FOR UPDATE',
+        [order.user_id, order.restaurant_id],
+      );
+      const loyalty = loyaltyRows[0] || { coins: 0, visits: 0, stamps: 0 };
+      const tiers = Array.isArray(platform.tiers) ? [...platform.tiers].sort((a, b) => a.minVisits - b.minVisits) : [];
+      const visitsAfterOrder = Number(loyalty.visits) + 1;
+      const tier = tiers.reduce((current, candidate) => (
+        visitsAfterOrder >= candidate.minVisits ? candidate : current
+      ), tiers[0] || null);
+      const coinsEarned = Math.floor(
+        (Number(order.item_total) / 100) *
+        Number(settings.loyalty?.coinsPer100 || 0) *
+        Number(tier?.multiplier || 1),
+      );
+      const stampTarget = Number(settings.loyalty?.stampTarget || 0);
+      const nextStamps = Number(loyalty.stamps) + (stampTarget > 0 ? 1 : 0);
+      const stampRewardEarned = stampTarget > 0 && nextStamps >= stampTarget;
+      const stampsAfterOrder = stampRewardEarned ? 0 : nextStamps;
+      const cashback = order.mode !== 'dine-in'
+        ? round(Math.min(
+          Number(order.payable) * Number(platform.onlineCashbackPct || 0) / 100,
+          Number(platform.onlineCashbackCap || 0),
+        ))
+        : 0;
+      const rewards = {
+        coins: coinsEarned,
+        cashback,
+        stamps: stampTarget > 0 ? 1 : 0,
+        stampReward: stampRewardEarned ? settings.loyalty?.stampReward || 'Loyalty reward' : null,
+      };
+      await connection.execute(
+        `INSERT INTO loyalty_accounts (user_id, restaurant_id, coins, visits, stamps, lifetime_spend, last_visit)
+         VALUES (?, ?, ?, 1, ?, ?, NOW())
+         ON DUPLICATE KEY UPDATE coins = coins + VALUES(coins), visits = visits + 1,
+           stamps = VALUES(stamps), lifetime_spend = lifetime_spend + VALUES(lifetime_spend), last_visit = NOW()`,
+        [order.user_id, order.restaurant_id, coinsEarned, stampsAfterOrder, order.item_total],
+      );
+      if (cashback > 0) {
+        await connection.execute('UPDATE users SET wallet = wallet + ? WHERE id = ?', [cashback, order.user_id]);
+      }
+      await connection.execute('UPDATE orders SET rewards = ? WHERE id = ?', [JSON.stringify(rewards), order.id]);
+      const notice = stampRewardEarned
+        ? `Your order is complete. You earned ${coinsEarned} coins and unlocked ${rewards.stampReward}.`
+        : `Your order is complete. You earned ${coinsEarned} coins${cashback ? ` and ₹${cashback} cashback` : ''}.`;
+      await connection.execute(
+        'INSERT INTO notifications (id, user_id, title, body) VALUES (?, ?, ?, ?)',
+        [id(), order.user_id, 'Order completed', notice],
+      );
+    }
     if (input.status === 'cancelled') {
       await connection.execute('UPDATE users SET wallet = wallet + ? WHERE id = ?', [order.wallet_used, order.user_id]);
       if (order.coins_redeemed > 0) {
@@ -484,6 +928,259 @@ app.get('/api/notifications', requireAuth, asyncRoute(async (req, res) => {
 app.patch('/api/notifications/read', requireAuth, asyncRoute(async (req, res) => {
   await pool.execute('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [req.user.id]);
   res.json({ ok: true });
+}));
+
+app.get('/api/admin/dashboard', requireAuth, requireRole('admin'), asyncRoute(async (_req, res) => {
+  const [userRows] = await pool.execute(
+    `SELECT COUNT(*) AS users, COALESCE(SUM(status = 'active'), 0) AS activeUsers FROM users`,
+  );
+  const [restaurantRows] = await pool.execute(
+    `SELECT COUNT(*) AS restaurants, COALESCE(SUM(status = 'pending'), 0) AS pendingRestaurants,
+            COALESCE(SUM(status = 'active'), 0) AS activeRestaurants FROM restaurants`,
+  );
+  const [orderRows] = await pool.execute(
+    `SELECT COUNT(*) AS orders, COALESCE(SUM(status = 'placed'), 0) AS newOrders,
+            COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN payable ELSE 0 END), 0) AS revenue
+     FROM orders`,
+  );
+  res.json({
+    users: userRows[0],
+    restaurants: restaurantRows[0],
+    orders: orderRows[0],
+  });
+}));
+
+app.get('/api/admin/users', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const query = String(req.query.q || '').trim();
+  const role = req.query.role ? validate(z.enum(['customer', 'restaurant', 'admin']), String(req.query.role)) : null;
+  const status = req.query.status ? validate(z.enum(['active', 'blocked']), String(req.query.status)) : null;
+  const where = [];
+  const values = [];
+  if (query) {
+    where.push('(name LIKE ? OR email LIKE ? OR phone LIKE ?)');
+    values.push(`%${query}%`, `%${query}%`, `%${query}%`);
+  }
+  if (role) {
+    where.push('role = ?');
+    values.push(role);
+  }
+  if (status) {
+    where.push('status = ?');
+    values.push(status);
+  }
+  const [users] = await pool.execute(
+    `SELECT ${userFields} FROM users ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY created_at DESC LIMIT 200`,
+    values,
+  );
+  res.json({ users });
+}));
+
+app.get('/api/admin/users/:userId', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const [users] = await pool.execute(`SELECT ${userFields} FROM users WHERE id = ? LIMIT 1`, [req.params.userId]);
+  const user = users[0];
+  if (!user) throw fail(404, 'User not found');
+  const [orders] = await pool.execute(
+    `SELECT id, restaurant_id AS restaurantId, status, payment_status AS paymentStatus,
+            payable, created_at AS createdAt
+     FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`,
+    [user.id],
+  );
+  const [restaurants] = user.role === 'restaurant'
+    ? await pool.execute('SELECT id, name, status FROM restaurants WHERE owner_id = ? ORDER BY joined_at DESC', [user.id])
+    : [[]];
+  res.json({ user, orders, restaurants });
+}));
+
+app.patch('/api/admin/users/:userId/status', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const { status } = validate(z.object({ status: z.enum(['active', 'blocked']) }), req.body);
+  if (req.params.userId === req.user.id && status === 'blocked') {
+    throw fail(400, 'You cannot block your own admin account');
+  }
+  const [existing] = await pool.execute('SELECT id FROM users WHERE id = ? LIMIT 1', [req.params.userId]);
+  if (!existing.length) throw fail(404, 'User not found');
+  await pool.execute('UPDATE users SET status = ? WHERE id = ?', [status, req.params.userId]);
+  await writeAudit(pool, req.user.id, `user.status.${status}`, req.params.userId);
+  res.json({ ok: true, status });
+}));
+
+app.get('/api/admin/restaurants', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const query = String(req.query.q || '').trim();
+  const status = req.query.status
+    ? validate(z.enum(['pending', 'active', 'suspended']), String(req.query.status))
+    : null;
+  const where = [];
+  const values = [];
+  if (query) {
+    where.push('(r.name LIKE ? OR r.cuisine LIKE ? OR r.city LIKE ? OR u.email LIKE ?)');
+    values.push(`%${query}%`, `%${query}%`, `%${query}%`, `%${query}%`);
+  }
+  if (status) {
+    where.push('r.status = ?');
+    values.push(status);
+  }
+  const [restaurants] = await pool.execute(
+    `SELECT r.id, r.owner_id AS ownerId, r.name, r.type, r.cuisine, r.area, r.city, r.rating,
+            r.rating_count AS ratingCount, r.status, r.phone, r.address, r.settings, r.joined_at AS joinedAt,
+            u.name AS ownerName, u.email AS ownerEmail
+     FROM restaurants r JOIN users u ON u.id = r.owner_id
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY r.joined_at DESC LIMIT 200`,
+    values,
+  );
+  res.json({ restaurants: restaurants.map((restaurant) => ({ ...restaurant, settings: json(restaurant.settings) })) });
+}));
+
+app.get('/api/admin/restaurants/:restaurantId', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const [rows] = await pool.execute(
+    `SELECT r.*, u.name AS owner_name, u.email AS owner_email, u.phone AS owner_phone
+     FROM restaurants r JOIN users u ON u.id = r.owner_id WHERE r.id = ? LIMIT 1`,
+    [req.params.restaurantId],
+  );
+  const restaurant = rows[0];
+  if (!restaurant) throw fail(404, 'Restaurant not found');
+  const [menuItems] = await pool.execute(
+    `SELECT id, name, category, price, emoji, description AS \`desc\`, veg, available, bestseller
+     FROM menu_items WHERE restaurant_id = ? ORDER BY category, name`,
+    [restaurant.id],
+  );
+  const [campaigns] = await pool.execute(
+    `SELECT id, name, type, status, reach, redeemed, starts_at AS startsAt, ends_at AS endsAt
+     FROM campaigns WHERE restaurant_id = ? ORDER BY created_at DESC`,
+    [restaurant.id],
+  );
+  res.json({
+    restaurant: {
+      ...restaurant,
+      owner: { id: restaurant.owner_id, name: restaurant.owner_name, email: restaurant.owner_email, phone: restaurant.owner_phone },
+      settings: json(restaurant.settings),
+      menuItems,
+      campaigns,
+    },
+  });
+}));
+
+app.patch('/api/admin/restaurants/:restaurantId/status', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const { status } = validate(z.object({ status: z.enum(['pending', 'active', 'suspended']) }), req.body);
+  const [existing] = await pool.execute('SELECT id FROM restaurants WHERE id = ? LIMIT 1', [req.params.restaurantId]);
+  if (!existing.length) throw fail(404, 'Restaurant not found');
+  await pool.execute('UPDATE restaurants SET status = ? WHERE id = ?', [status, req.params.restaurantId]);
+  await writeAudit(pool, req.user.id, `restaurant.status.${status}`, req.params.restaurantId);
+  res.json({ ok: true, status });
+}));
+
+app.get('/api/admin/audit', requireAuth, requireRole('admin'), asyncRoute(async (_req, res) => {
+  const [logs] = await pool.execute(
+    `SELECT a.id, a.actor_id AS actorId, u.name AS actorName, a.action, a.target, a.created_at AS createdAt
+     FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
+     ORDER BY a.created_at DESC LIMIT 200`,
+  );
+  res.json({ logs });
+}));
+
+app.get('/api/admin/coupons', requireAuth, requireRole('admin'), asyncRoute(async (_req, res) => {
+  const [coupons] = await pool.execute(
+    `SELECT c.id, c.code, c.title, c.restaurant_id AS restaurantId, c.user_id AS userId,
+            c.discount_type AS discountType, c.value, c.min_order AS minOrder,
+            c.max_discount AS maxDiscount, c.expires_at AS expiresAt, c.active,
+            COUNT(cr.id) AS redemptions
+     FROM coupons c LEFT JOIN coupon_redemptions cr ON cr.coupon_id = c.id
+     GROUP BY c.id ORDER BY c.created_at DESC LIMIT 200`,
+  );
+  res.json({ coupons });
+}));
+
+app.post('/api/admin/coupons', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    code: z.string().trim().min(2).max(50).regex(/^[A-Z0-9_-]+$/i),
+    title: z.string().trim().min(2).max(200),
+    restaurantId: z.string().uuid().nullable().optional(),
+    userId: z.string().uuid().nullable().optional(),
+    discountType: z.enum(['flat', 'percent']),
+    value: z.number().positive(),
+    minOrder: z.number().nonnegative().default(0),
+    maxDiscount: z.number().positive().nullable().optional(),
+    expiresAt: z.string().datetime().nullable().optional(),
+    active: z.boolean().default(true),
+  }).superRefine((value, context) => {
+    if (value.discountType === 'percent' && value.value > 100) {
+      context.addIssue({ code: 'custom', path: ['value'], message: 'Percentage discount cannot exceed 100' });
+    }
+  }), req.body);
+  const couponId = id();
+  await pool.execute(
+    `INSERT INTO coupons
+     (id, code, title, restaurant_id, user_id, discount_type, value, min_order, max_discount, expires_at, active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [couponId, input.code.toUpperCase(), input.title, input.restaurantId || null, input.userId || null,
+      input.discountType, input.value, input.minOrder, input.maxDiscount ?? null,
+      input.expiresAt ? new Date(input.expiresAt) : null, input.active],
+  );
+  await writeAudit(pool, req.user.id, 'coupon.create', couponId);
+  res.status(201).json({ coupon: { id: couponId, ...input, code: input.code.toUpperCase() } });
+}));
+
+app.patch('/api/admin/coupons/:couponId', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    title: z.string().trim().min(2).max(200).optional(),
+    active: z.boolean().optional(),
+    expiresAt: z.string().datetime().nullable().optional(),
+  }).strict().refine((value) => Object.keys(value).length > 0, 'At least one field is required'), req.body);
+  const columns = { title: 'title', active: 'active', expiresAt: 'expires_at' };
+  const fields = Object.keys(input);
+  const assignments = fields.map((field) => `${columns[field]} = ?`).join(', ');
+  const values = fields.map((field) => {
+    if (field === 'expiresAt') return input[field] ? new Date(input[field]) : null;
+    return input[field];
+  });
+  const [result] = await pool.execute(
+    `UPDATE coupons SET ${assignments} WHERE id = ?`,
+    [...values, req.params.couponId],
+  );
+  if (!result.affectedRows) {
+    const [existing] = await pool.execute('SELECT id FROM coupons WHERE id = ? LIMIT 1', [req.params.couponId]);
+    if (!existing.length) throw fail(404, 'Coupon not found');
+  }
+  await writeAudit(pool, req.user.id, 'coupon.update', req.params.couponId);
+  res.json({ ok: true });
+}));
+
+app.get('/api/admin/settings', requireAuth, requireRole('admin'), asyncRoute(async (_req, res) => {
+  const [rows] = await pool.execute("SELECT settings FROM platform_settings WHERE id = 'main'");
+  res.json({ settings: rows[0] ? json(rows[0].settings) : {} });
+}));
+
+app.patch('/api/admin/settings', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    commissionPct: z.number().min(0).max(100).optional(),
+    platformFee: z.number().nonnegative().optional(),
+    coinValue: z.number().positive().optional(),
+    onlineCashbackPct: z.number().min(0).max(100).optional(),
+    onlineCashbackCap: z.number().nonnegative().optional(),
+    welcomeWallet: z.number().nonnegative().optional(),
+    tiers: z.array(z.object({
+      name: z.string().trim().min(1).max(40),
+      minVisits: z.number().int().nonnegative(),
+      multiplier: z.number().positive(),
+    })).max(10).optional(),
+  }).strict().refine((value) => Object.keys(value).length > 0, 'At least one setting is required'), req.body);
+  const connection = await pool.getConnection();
+  let settings;
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute("SELECT settings FROM platform_settings WHERE id = 'main' FOR UPDATE");
+    if (!rows.length) throw fail(503, 'Platform settings are not initialized');
+    settings = { ...json(rows[0].settings), ...input };
+    await connection.execute("UPDATE platform_settings SET settings = ? WHERE id = 'main'", [JSON.stringify(settings)]);
+    await writeAudit(connection, req.user.id, 'platform.settings.update', 'main');
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  res.json({ settings });
 }));
 
 app.use((req, _res, next) => next(fail(404, `Route not found: ${req.method} ${req.path}`)));

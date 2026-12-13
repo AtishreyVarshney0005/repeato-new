@@ -60,7 +60,7 @@ export function StoreProvider({ children }) {
     return { user };
   }, [db.users, startSession]);
 
-  /** OTP / passkey / Google / Microsoft – identity is verified by the provider, we only map it to a user */
+  /** OTP and passkey sign-in map a verified demo identity to a local user. */
   const loginWithIdentity = useCallback((identifier, method) => {
     const id = identifier.replace(/\s/g, '').toLowerCase();
     const user = db.users.find((u) => u.email.toLowerCase() === id || u.phone.replace(/\s/g, '') === id || u.id === identifier);

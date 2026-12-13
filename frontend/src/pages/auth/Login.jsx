@@ -2,19 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Mail, Lock, Eye, EyeOff, Fingerprint, Phone, ArrowRight, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
-import { Avatar, Button, Field, Input, Modal, Segmented } from '../../components/ui/index.jsx';
+import { Button, Field, Input, Modal, Segmented } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
-import { HOME_FOR } from '../../App.jsx';
+import { HOME_FOR } from '../../lib/navigation.js';
 import AuthShell from './AuthShell.jsx';
-
-export function GoogleIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
-  );
-}
-export function MicrosoftIcon() {
-  return (<svg width="16" height="16" viewBox="0 0 23 23" aria-hidden="true"><path fill="#f35325" d="M1 1h10v10H1z" /><path fill="#81bc06" d="M12 1h10v10H12z" /><path fill="#05a6f0" d="M1 12h10v10H1z" /><path fill="#ffba08" d="M12 12h10v10H12z" /></svg>);
-}
 
 export function useAfterLogin() {
   const nav = useNavigate();
@@ -47,25 +38,6 @@ export function OtpInput({ value, onChange, length = 6 }) {
   );
 }
 
-export function SocialAccountPicker({ provider, open, onClose, onPick }) {
-  const { db } = useStore();
-  const accounts = db.users.filter((u) => ['u-cust1', 'u-own1', 'u-admin', 'u-c2'].includes(u.id));
-  return (
-    <Modal open={open} onClose={onClose} title={`Continue with ${provider}`} size="sm">
-      <p className="mb-3 text-sm text-muted">Choose an account (simulated {provider} sign-in)</p>
-      <div className="space-y-1">
-        {accounts.map((u) => (
-          <button key={u.id} onClick={() => onPick(u)} className="flex w-full items-center gap-3 rounded-xl p-2.5 text-left hover:bg-gray-50">
-            <Avatar name={u.name} size={36} />
-            <div className="min-w-0"><div className="text-sm font-semibold">{u.name}</div><div className="truncate text-xs text-muted">{u.email}</div></div>
-            <span className="ml-auto text-[11px] capitalize text-muted">{u.role}</span>
-          </button>
-        ))}
-      </div>
-    </Modal>
-  );
-}
-
 export default function Login() {
   const { login, loginWithIdentity, db } = useStore();
   const after = useAfterLogin();
@@ -82,7 +54,6 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [passkey, setPasskey] = useState(false);
-  const [social, setSocial] = useState(null);
 
   useEffect(() => { if (timer <= 0) return; const t = setTimeout(() => setTimer(timer - 1), 1000); return () => clearTimeout(t); }, [timer]);
 
@@ -179,11 +150,6 @@ export default function Login() {
         </div>
       )}
 
-      <div className="mt-5 grid grid-cols-2 gap-3">
-        <Button variant="outline" onClick={() => setSocial('Google')}><GoogleIcon /> Google</Button>
-        <Button variant="outline" onClick={() => setSocial('Microsoft')}><MicrosoftIcon /> Microsoft</Button>
-      </div>
-
       <p className="mt-6 text-center text-sm text-muted">Don&apos;t have an account? <Link to="/signup" className="font-semibold text-brand-600">Register</Link></p>
 
       <div className="mt-6 rounded-2xl border border-dashed border-brand-200 bg-brand-50/50 p-3">
@@ -202,7 +168,6 @@ export default function Login() {
           <p className="mt-1 text-sm text-muted">Use Face ID / fingerprint to sign in to Repeato</p>
         </div>
       </Modal>
-      <SocialAccountPicker provider={social} open={!!social} onClose={() => setSocial(null)} onPick={(u) => { setSocial(null); const r = loginWithIdentity(u.id, social?.toLowerCase()); if (!r.error) after(r.user); else setError(r.error); }} />
     </AuthShell>
   );
 }

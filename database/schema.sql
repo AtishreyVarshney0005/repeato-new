@@ -229,4 +229,4 @@ VALUES ('main', JSON_OBJECT(
     JSON_OBJECT('name', 'Gold', 'minVisits', 10, 'multiplier', 1.5)
   )
 ))
-ON DUPLICATE KEY UPDATE settings = VALUES(settings);
+ON DUPLICATE KEY UPDATE id = id;
