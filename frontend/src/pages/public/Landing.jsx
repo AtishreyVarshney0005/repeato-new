@@ -5,6 +5,7 @@ import { Button, Logo } from '../../components/ui/index.jsx';
 import Footer from '../../components/Footer.jsx';
 import { useStore } from '../../context/StoreContext.jsx';
 import { HOME_FOR, PUBLIC_SECTION_LINKS, scrollToPublicSection } from '../../lib/navigation.js';
+import demoVideo from '../../../assets/video.webm';
 
 export default function Landing() {
   const { currentUser } = useStore();
@@ -202,23 +203,20 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* Demo accounts */}
-      <section id="demo" className="mx-auto max-w-6xl px-4 pb-16">
-        <div className="rounded-3xl bg-ink p-6 text-white sm:p-10">
-          <h2 className="text-2xl font-extrabold">Explore the full demo</h2>
-          <p className="mt-1 text-gray-400">Everything runs on dummy data in your browser. Password for all accounts: <b className="text-white">demo123</b></p>
-          <div className="mt-6 grid gap-3 md:grid-cols-3">
-            {[
-              ['Customer', 'brunda@repeato.app', 'Order, pay & earn rewards'],
-              ['Restaurant owner', 'owner@brewhouse.in', 'Menu, GST, orders, campaigns'],
-              ['Admin', 'admin@repeato.app', 'Manage & audit everything'],
-            ].map(([r, e, d]) => (
-              <Link key={r} to={`/login?demo=${encodeURIComponent(e)}`} className="rounded-2xl bg-white/5 p-5 hover:bg-white/10">
-                <div className="text-sm text-brand-400 font-semibold">{r}</div>
-                <div className="mt-1 font-bold">{e}</div>
-                <div className="text-sm text-gray-400">{d}</div>
-              </Link>
-            ))}
+      {/* Product video */}
+      <section className="w-full">
+        <div className="w-full">
+          <div className="relative h-[180px] w-full overflow-hidden bg-ink sm:h-[260px] md:h-[320px] lg:h-[380px]">
+            <video
+              className="h-full w-full object-cover"
+              src={demoVideo}
+              autoPlay
+              loop
+              muted
+              playsInline
+              aria-label="Repeato product video"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-black/40" />
           </div>
         </div>
       </section>

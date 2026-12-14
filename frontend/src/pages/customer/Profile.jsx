@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { User, Mail, Phone, MapPin, Fingerprint, LogOut, Plus, Trash2, Store, RotateCcw, Bell, ChevronRight } from 'lucide-react';
+import { User, Mail, Phone, MapPin, LogOut, Plus, Trash2, Store, RotateCcw, Bell, ChevronRight } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Avatar, Button, Card, Field, Input, Modal, Toggle } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
@@ -12,7 +12,6 @@ export default function Profile() {
   const toast = useToast();
   const [form, setForm] = useState({ name: currentUser.name, email: currentUser.email, phone: currentUser.phone });
   const [addr, setAddr] = useState(null);
-  const [passkeyModal, setPasskeyModal] = useState(false);
   const mine = db.restaurants.filter((r) => currentUser.myRestaurants?.includes(r.id));
 
   const save = (e) => { e.preventDefault(); updateUser(currentUser.id, form); toast('Profile updated'); };
@@ -22,11 +21,6 @@ export default function Profile() {
     updateUser(currentUser.id, { addresses: addr.id ? list.map((a) => (a.id === addr.id ? addr : a)) : [...list, { ...addr, id: uid('a') }] });
     setAddr(null); toast('Address saved');
   };
-  const enablePasskey = () => {
-    setPasskeyModal(true);
-    setTimeout(() => { updateUser(currentUser.id, { passkey: true }); setPasskeyModal(false); toast('Passkey created – sign in with Face ID / fingerprint next time'); }, 1500);
-  };
-
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <Card className="flex items-center gap-4 p-5">
@@ -63,13 +57,8 @@ export default function Profile() {
       </Card>
 
       <Card className="p-5">
-        <h2 className="mb-3 font-bold">Security & sign-in</h2>
+        <h2 className="mb-3 font-bold">Notifications</h2>
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-500"><Fingerprint size={20} /></span>
-          <div className="flex-1 text-sm"><b>Passkey</b><div className="text-xs text-muted">{currentUser.passkey ? 'Enabled on this device' : 'Sign in with Face ID / fingerprint instead of a password'}</div></div>
-          {currentUser.passkey ? <Button size="sm" variant="outline" onClick={() => updateUser(currentUser.id, { passkey: false })}>Remove</Button> : <Button size="sm" onClick={enablePasskey}>Create</Button>}
-        </div>
-        <div className="mt-4 flex items-center gap-3">
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-500"><Bell size={20} /></span>
           <div className="flex-1 text-sm"><b>Offer notifications</b><div className="text-xs text-muted">Rewards, stamp reminders & personal offers</div></div>
           <Toggle checked={currentUser.notify !== false} onChange={(v) => updateUser(currentUser.id, { notify: v })} label="Notifications" />
@@ -97,9 +86,6 @@ export default function Profile() {
             <Field label="Full address"><textarea className="input min-h-[90px]" value={addr.line} onChange={(e) => setAddr({ ...addr, line: e.target.value })} /></Field>
           </div>
         )}
-      </Modal>
-      <Modal open={passkeyModal} onClose={() => {}} size="sm">
-        <div className="py-6 text-center"><Fingerprint size={48} className="mx-auto animate-pulse text-brand-500" /><p className="mt-3 font-bold">Confirm with your device</p></div>
       </Modal>
     </div>
   );

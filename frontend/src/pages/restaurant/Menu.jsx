@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Pencil, Trash2, Search, Flame } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, Flame, Upload, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, Field, Input, Modal, PageHeader, Select, Toggle, VegMark, cx } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
@@ -8,7 +8,27 @@ import { unitPrice } from '../../lib/pricing.js';
 import { useMyRestaurant } from './useMyRestaurant.js';
 
 const EMOJIS = ['☕', '🧊', '🥛', '🍵', '🫖', '🍋', '🥤', '🍊', '🥑', '🥪', '🥐', '🍫', '🧁', '🍰', '🍕', '🍝', '🍛', '🍗', '🥘', '🫓', '🥞', '🍚', '🥗', '🍔', '🍟', '🍩', '🍮', '🍯'];
-const blank = (rid) => ({ restaurantId: rid, name: '', category: '', price: '', emoji: '☕', desc: '', veg: true, available: true, bestseller: false });
+const blank = (rid) => ({ restaurantId: rid, name: '', category: '', price: '', emoji: '☕', image: '', desc: '', veg: true, available: true, bestseller: false });
+
+async function optimizeFoodImage(file) {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = objectUrl;
+    await image.decode();
+
+    const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Could not process image');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.78);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 export default function RMenu() {
   const { upsertMenuItem, deleteMenuItem } = useStore();
@@ -29,6 +49,20 @@ export default function RMenu() {
     setEdit(null);
   };
 
+  const uploadImage = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return toast('Choose an image file', 'error');
+    if (file.size > 10 * 1024 * 1024) return toast('Image must be 10 MB or smaller', 'error');
+    try {
+      const image = await optimizeFoodImage(file);
+      setEdit((current) => current ? { ...current, image } : current);
+    } catch {
+      toast('Could not load this image. Try another file.', 'error');
+    }
+  };
+
   return (
     <div>
       <PageHeader title="Menu" subtitle={`${menu.length} items · ${menu.filter((m) => !m.available).length} sold out`} actions={<Button icon={Plus} onClick={() => setEdit(blank(r.id))}>Add item</Button>} />
@@ -43,7 +77,9 @@ export default function RMenu() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {shown.map((m) => (
           <Card key={m.id} className={cx('flex gap-3 p-4', !m.available && 'opacity-60')}>
-            <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-canvas text-3xl">{m.emoji}</span>
+            {m.image
+              ? <img src={m.image} alt={m.name} className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
+              : <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-canvas text-3xl">{m.emoji}</span>}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5"><VegMark veg={m.veg} /><span className="truncate font-semibold">{m.name}</span>{m.bestseller && <Flame size={14} className="text-brand-500" />}</div>
               <div className="text-xs text-muted">{m.category}</div>
@@ -74,6 +110,22 @@ export default function RMenu() {
             </Field>
             <Field label="Food type"><Select value={edit.veg ? 'veg' : 'nonveg'} onChange={(e) => setEdit({ ...edit, veg: e.target.value === 'veg' })}><option value="veg">Veg</option><option value="nonveg">Non-veg</option></Select></Field>
             <Field label="Description" className="sm:col-span-2"><textarea className="input min-h-[70px]" value={edit.desc} onChange={(e) => setEdit({ ...edit, desc: e.target.value })} /></Field>
+            <div className="sm:col-span-2">
+              <span className="label">Food photo</span>
+              <p className="mb-2 text-xs text-muted">Optional · image files up to 10 MB; compressed when saved</p>
+              <div className="flex items-center gap-3">
+                {edit.image
+                  ? <img src={edit.image} alt="Food preview" className="h-20 w-20 rounded-xl object-cover" />
+                  : <div className="grid h-20 w-20 place-items-center rounded-xl bg-canvas text-3xl">{edit.emoji}</div>}
+                <div className="flex flex-wrap gap-2">
+                  <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-ink hover:bg-gray-50">
+                    <Upload size={16} /> {edit.image ? 'Change photo' : 'Upload photo'}
+                    <input type="file" accept="image/*" className="sr-only" onChange={uploadImage} />
+                  </label>
+                  {edit.image && <Button type="button" variant="outline" icon={X} onClick={() => setEdit({ ...edit, image: '' })}>Remove</Button>}
+                </div>
+              </div>
+            </div>
             <div className="sm:col-span-2">
               <span className="label">Icon</span>
               <div className="flex flex-wrap gap-1.5">{EMOJIS.map((em) => <button key={em} type="button" onClick={() => setEdit({ ...edit, emoji: em })} className={cx('grid h-10 w-10 place-items-center rounded-xl text-xl', edit.emoji === em ? 'bg-brand-100 ring-2 ring-brand-500' : 'bg-canvas')}>{em}</button>)}</div>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Mail, Lock, Eye, EyeOff, Fingerprint, Phone, ArrowRight, ArrowLeft, ShieldCheck } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, Phone, ArrowRight, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Field, Input, Modal, Segmented } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
@@ -39,7 +39,7 @@ export function OtpInput({ value, onChange, length = 6 }) {
 }
 
 export default function Login() {
-  const { login, loginWithIdentity, db } = useStore();
+  const { login, loginWithIdentity, db, updateUser } = useStore();
   const after = useAfterLogin();
   const toast = useToast();
   const [params] = useSearchParams();
@@ -53,7 +53,13 @@ export default function Login() {
   const [timer, setTimer] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [passkey, setPasskey] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetStep, setResetStep] = useState('email');
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetConfirm, setResetConfirm] = useState('');
+  const [resetError, setResetError] = useState('');
 
   useEffect(() => { if (timer <= 0) return; const t = setTimeout(() => setTimer(timer - 1), 1000); return () => clearTimeout(t); }, [timer]);
 
@@ -83,16 +89,38 @@ export default function Login() {
     after(res.user);
   };
 
-  const doPasskey = () => {
-    setPasskey(true);
-    setTimeout(() => {
-      const target = db.users.find((u) => u.email === email && u.passkey) || db.users.find((u) => u.passkey);
-      setPasskey(false);
-      const res = loginWithIdentity(target.id, 'passkey');
-      if (res.error) return setError(res.error);
-      toast(`Signed in with passkey as ${res.user.name}`);
-      after(res.user);
-    }, 1400);
+  const openPasswordReset = () => {
+    setResetEmail(email);
+    setResetStep('email');
+    setResetOtp('');
+    setResetPassword('');
+    setResetConfirm('');
+    setResetError('');
+    setResetOpen(true);
+  };
+  const sendResetCode = (e) => {
+    e.preventDefault();
+    const target = db.users.find((u) => u.email.toLowerCase() === resetEmail.trim().toLowerCase());
+    if (!target) return setResetError('No account found with that email address');
+    setResetError('');
+    setResetStep('otp');
+    toast('Reset code sent (demo code: 123456)', 'info');
+  };
+  const verifyResetCode = (e) => {
+    e.preventDefault();
+    if (resetOtp !== '123456') return setResetError('Incorrect code. Use 123456 in this demo.');
+    setResetError('');
+    setResetStep('password');
+  };
+  const saveNewPassword = (e) => {
+    e.preventDefault();
+    if (resetPassword.length < 8) return setResetError('Password must be at least 8 characters');
+    if (resetPassword !== resetConfirm) return setResetError('Passwords do not match');
+    const target = db.users.find((u) => u.email.toLowerCase() === resetEmail.trim().toLowerCase());
+    if (!target) return setResetError('No account found with that email address');
+    updateUser(target.id, { password: resetPassword });
+    setResetOpen(false);
+    toast('Password updated. Sign in with your new password.');
   };
 
   const quick = (em) => { const res = login(em, 'demo123'); if (!res.error) after(res.user); };
@@ -102,24 +130,19 @@ export default function Login() {
       <h1 className="text-3xl font-extrabold tracking-tight">Welcome back!</h1>
       <p className="mt-1 text-sm text-muted">Sign in to continue your loyalty journey</p>
 
-      <Button variant="secondary" size="lg" icon={Fingerprint} className="mt-6 w-full" onClick={doPasskey}>Sign in with passkey</Button>
-      <p className="mt-1.5 text-center text-xs text-muted">Face ID, fingerprint or device PIN – no password needed</p>
-
-      <div className="my-5 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-gray-200" />or<span className="h-px flex-1 bg-gray-200" /></div>
-
-      <Segmented className="mb-4 w-full [&>button]:flex-1 [&>button]:justify-center" value={method} onChange={(v) => { setMethod(v); setError(''); }}
+      <Segmented className="mt-6 mb-4 w-full [&>button]:flex-1 [&>button]:justify-center" value={method} onChange={(v) => { setMethod(v); setError(''); }}
         options={[{ value: 'email', label: 'Email', icon: Mail }, { value: 'otp', label: 'Mobile OTP', icon: Phone }]} />
 
       {method === 'email' ? (
         <form onSubmit={submitEmail} className="space-y-3">
-          <Input icon={Mail} type="email" placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username webauthn" />
+          <Input icon={Mail} type="email" placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" />
           <div className="relative">
-            <Input icon={Lock} type={show ? 'text' : 'password'} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
-            <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" aria-label="Toggle password">{show ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+            <Input icon={Lock} type={show ? 'text' : 'password'} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" className="pr-12" />
+            <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" aria-label="Toggle password">{show ? <EyeOff size={17} /> : <Eye size={17} />}</button>
           </div>
           <div className="flex items-center justify-between text-xs">
             <label className="flex items-center gap-2"><input type="checkbox" className="accent-brand-500" defaultChecked /> Remember me</label>
-            <button type="button" className="font-semibold text-brand-600" onClick={() => toast('Password reset link sent (demo)', 'info')}>Forgot password?</button>
+            <button type="button" className="font-semibold text-brand-600" onClick={openPasswordReset}>Forgot password?</button>
           </div>
           {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
           <Button type="submit" size="lg" className="w-full" loading={loading} iconRight={ArrowRight}>Sign In</Button>
@@ -161,13 +184,39 @@ export default function Login() {
         </div>
       </div>
 
-      <Modal open={passkey} onClose={() => setPasskey(false)} size="sm">
-        <div className="py-6 text-center">
-          <span className="mx-auto grid h-20 w-20 animate-pulse place-items-center rounded-full bg-brand-50 text-brand-500"><Fingerprint size={44} /></span>
-          <h3 className="mt-4 font-bold">Verify it&apos;s you</h3>
-          <p className="mt-1 text-sm text-muted">Use Face ID / fingerprint to sign in to Repeato</p>
-        </div>
+      <Modal open={resetOpen} onClose={() => setResetOpen(false)} title="Reset password" size="sm">
+        {resetStep === 'email' && (
+          <form onSubmit={sendResetCode} className="space-y-3">
+            <p className="text-sm text-muted">Enter the email address linked to your account.</p>
+            <Field label="Email address">
+              <Input icon={Mail} type="email" autoComplete="email" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} required />
+            </Field>
+            {resetError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{resetError}</p>}
+            <Button type="submit" className="w-full">Send reset code</Button>
+          </form>
+        )}
+        {resetStep === 'otp' && (
+          <form onSubmit={verifyResetCode} className="space-y-3">
+            <p className="text-sm text-muted">Enter the 6-digit code sent to <b>{resetEmail}</b>.</p>
+            <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={resetOtp} onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, ''))} required />
+            {resetError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{resetError}</p>}
+            <Button type="submit" className="w-full">Verify code</Button>
+          </form>
+        )}
+        {resetStep === 'password' && (
+          <form onSubmit={saveNewPassword} className="space-y-3">
+            <Field label="New password">
+              <Input type="password" autoComplete="new-password" minLength={8} value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} required />
+            </Field>
+            <Field label="Confirm new password">
+              <Input type="password" autoComplete="new-password" minLength={8} value={resetConfirm} onChange={(e) => setResetConfirm(e.target.value)} required />
+            </Field>
+            {resetError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{resetError}</p>}
+            <Button type="submit" className="w-full">Update password</Button>
+          </form>
+        )}
       </Modal>
+
     </AuthShell>
   );
 }

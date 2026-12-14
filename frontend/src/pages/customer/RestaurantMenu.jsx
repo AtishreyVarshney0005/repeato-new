@@ -124,7 +124,9 @@ export default function RestaurantMenu() {
                           <p className="mt-1 line-clamp-2 text-xs text-muted">{it.desc}</p>
                         </div>
                         <div className="flex flex-col items-center gap-2">
-                          <span className="grid h-20 w-20 place-items-center rounded-2xl bg-canvas text-4xl">{it.emoji}</span>
+                          {it.image
+                            ? <img src={it.image} alt={it.name} className="h-20 w-20 rounded-2xl object-cover" />
+                            : <span className="grid h-20 w-20 place-items-center rounded-2xl bg-canvas text-4xl">{it.emoji}</span>}
                           {it.available ? <div className="-mt-6"><QtyStepper qty={qty} onChange={(d) => change(it, d)} /></div> : <span className="text-[11px] font-semibold text-red-600">Sold out</span>}
                         </div>
                       </div>
