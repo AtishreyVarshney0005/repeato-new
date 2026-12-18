@@ -39,10 +39,12 @@ export function OtpInput({ value, onChange, length = 6 }) {
 }
 
 export default function Login() {
-  const { login, loginWithIdentity, db, updateUser } = useStore();
+  const { login, loginCustomer, loginRestaurant, loginWithIdentity, db, updateUser } = useStore();
   const after = useAfterLogin();
   const toast = useToast();
+  const navigate = useNavigate();
   const [params] = useSearchParams();
+  const restaurantMode = params.get('role') === 'restaurant';
   const [method, setMethod] = useState('email');
   const [email, setEmail] = useState(params.get('demo') || '');
   const [password, setPassword] = useState(params.get('demo') ? 'demo123' : '');
@@ -62,16 +64,35 @@ export default function Login() {
   const [resetError, setResetError] = useState('');
 
   useEffect(() => { if (timer <= 0) return; const t = setTimeout(() => setTimer(timer - 1), 1000); return () => clearTimeout(t); }, [timer]);
+  useEffect(() => { if (restaurantMode) setMethod('email'); }, [restaurantMode]);
 
-  const submitEmail = (e) => {
+  const submitEmail = async (e) => {
     e.preventDefault(); setError(''); setLoading(true);
-    setTimeout(() => {
-      const res = login(email, password);
-      setLoading(false);
-      if (res.error) return setError(res.error);
-      toast(`Welcome back, ${res.user.name.split(' ')[0]}!`);
-      after(res.user);
-    }, 500);
+    let res;
+    if (restaurantMode) {
+      const localUser = db.users.find((user) => user.email.toLowerCase() === email.trim().toLowerCase());
+      res = localUser?.role === 'restaurant' && localUser.password
+        ? login(email, password)
+        : await loginRestaurant(email, password);
+      if (res.error === 'Incorrect email or password') res = await loginRestaurant(email, password);
+    } else {
+      const localUser = db.users.find((user) => user.email.toLowerCase() === email.trim().toLowerCase());
+      if (localUser?.role === 'admin') {
+        res = login(email, password);
+      } else if (localUser?.role === 'restaurant') {
+        res = { error: 'Please use the restaurant partner sign-in.' };
+      } else {
+        res = login(email, password);
+        if (res.apiRequired || res.error === 'Incorrect email or password') {
+          res = await loginCustomer(email, password);
+        }
+      }
+    }
+    setLoading(false);
+    if (res.error) return setError(res.error);
+    if (restaurantMode && res.user.role !== 'restaurant') return setError('Please use a restaurant partner account.');
+    toast(`Welcome back, ${res.user.name.split(' ')[0]}!`);
+    after(res.user);
   };
 
   const sendOtp = () => {
@@ -79,13 +100,17 @@ export default function Login() {
     const digits = phone.replace(/\D/g, '');
     if (digits.length !== 10) return setError('Enter a valid 10-digit mobile number');
     setOtpSent(true); setTimer(30);
-    toast('OTP sent via SMS & WhatsApp (demo code: 123456)', 'info');
+    toast('Demo only: SMS delivery is not configured. Use code 123456.', 'info');
   };
   const verifyOtp = () => {
     if (otp.length !== 6) return setError('Enter the 6-digit code');
     if (otp !== '123456') return setError('Incorrect code. Use 123456 in this demo.');
     const res = loginWithIdentity(`+91${phone.replace(/\D/g, '')}`, 'otp');
-    if (res.error) return setError(`${res.error} Try 90000 00001 (customer) or 98450 11223 (restaurant).`);
+    if (res.error) {
+      return setError(res.error.includes('Restaurant partners')
+        ? res.error
+        : `${res.error} Try 90000 00001 (customer) or 98450 11223 (restaurant demo).`);
+    }
     after(res.user);
   };
 
@@ -102,6 +127,7 @@ export default function Login() {
     e.preventDefault();
     const target = db.users.find((u) => u.email.toLowerCase() === resetEmail.trim().toLowerCase());
     if (!target) return setResetError('No account found with that email address');
+    if (target.apiManaged) return setResetError('Email password reset is not set up yet. Please contact support.');
     setResetError('');
     setResetStep('otp');
     toast('Reset code sent (demo code: 123456)', 'info');
@@ -127,13 +153,15 @@ export default function Login() {
 
   return (
     <AuthShell>
-      <h1 className="text-3xl font-extrabold tracking-tight">Welcome back!</h1>
-      <p className="mt-1 text-sm text-muted">Sign in to continue your loyalty journey</p>
+      <h1 className="text-3xl font-extrabold tracking-tight">{restaurantMode ? 'Restaurant partner sign in' : 'Welcome back!'}</h1>
+      <p className="mt-1 text-sm text-muted">{restaurantMode ? 'Sign in to open your restaurant dashboard.' : 'Sign in to continue your loyalty journey'}</p>
 
-      <Segmented className="mt-6 mb-4 w-full [&>button]:flex-1 [&>button]:justify-center" value={method} onChange={(v) => { setMethod(v); setError(''); }}
-        options={[{ value: 'email', label: 'Email', icon: Mail }, { value: 'otp', label: 'Mobile OTP', icon: Phone }]} />
+      {!restaurantMode && (
+        <Segmented className="mt-6 mb-4 w-full [&>button]:flex-1 [&>button]:justify-center" value={method} onChange={(v) => { setMethod(v); setError(''); }}
+          options={[{ value: 'email', label: 'Email', icon: Mail }, { value: 'otp', label: 'Mobile OTP', icon: Phone }]} />
+      )}
 
-      {method === 'email' ? (
+      {method === 'email' || restaurantMode ? (
         <form onSubmit={submitEmail} className="space-y-3">
           <Input icon={Mail} type="email" placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" />
           <div className="relative">
@@ -173,16 +201,15 @@ export default function Login() {
         </div>
       )}
 
-      <p className="mt-6 text-center text-sm text-muted">Don&apos;t have an account? <Link to="/signup" className="font-semibold text-brand-600">Register</Link></p>
+      <p className="mt-6 text-center text-sm text-muted">Don&apos;t have an account? <Link to={restaurantMode ? '/signup?role=restaurant' : '/signup'} className="font-semibold text-brand-600">{restaurantMode ? 'Register as a partner' : 'Register'}</Link></p>
 
-      <div className="mt-6 rounded-2xl border border-dashed border-brand-200 bg-brand-50/50 p-3">
+      {!restaurantMode && <div className="mt-6 rounded-2xl border border-dashed border-brand-200 bg-brand-50/50 p-3">
         <div className="mb-2 text-xs font-semibold text-brand-700">Demo quick login</div>
         <div className="flex flex-wrap gap-2">
-          {[['Customer', 'brunda@repeato.app'], ['Restaurant', 'owner@brewhouse.in'], ['Admin', 'admin@repeato.app']].map(([l, e]) => (
-            <button key={l} onClick={() => quick(e)} className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-brand-500 hover:text-white">{l}</button>
-          ))}
+          <button onClick={() => quick('brunda@repeato.app')} className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-brand-500 hover:text-white">Customer</button>
+          <button onClick={() => navigate('/login?role=restaurant')} className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-brand-500 hover:text-white">Restaurant</button>
         </div>
-      </div>
+      </div>}
 
       <Modal open={resetOpen} onClose={() => setResetOpen(false)} title="Reset password" size="sm">
         {resetStep === 'email' && (

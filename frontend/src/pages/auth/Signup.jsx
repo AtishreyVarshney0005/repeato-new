@@ -17,7 +17,7 @@ function strength(p) {
 }
 
 export default function Signup() {
-  const { signup } = useStore();
+  const { signup, signupRestaurant } = useStore();
   const nav = useNavigate();
   const toast = useToast();
   const [params] = useSearchParams();
@@ -27,6 +27,7 @@ export default function Signup() {
   const [otp, setOtp] = useState('');
   const [errors, setErrors] = useState({});
   const [agree, setAgree] = useState(true);
+  const [creating, setCreating] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const pw = strength(form.password);
 
@@ -45,12 +46,15 @@ export default function Signup() {
     e.preventDefault();
     if (!validate()) return;
     setStep(2);
-    toast('Verification code sent to your mobile (demo: 123456)', 'info');
+    toast('Demo only: SMS delivery is not configured. Use code 123456.', 'info');
   };
 
-  const create = () => {
+  const create = async () => {
     if (otp !== '123456') return setErrors({ otp: 'Incorrect code – use 123456 in this demo' });
-    const res = signup({ ...form, phone: `+91 ${form.phone.replace(/\D/g, '').replace(/(\d{5})(\d{5})/, '$1 $2')}`, role });
+    setCreating(true);
+    const account = { ...form, phone: `+91 ${form.phone.replace(/\D/g, '').replace(/(\d{5})(\d{5})/, '$1 $2')}`, role };
+    const res = role === 'restaurant' ? await signupRestaurant(account) : await signup(account);
+    setCreating(false);
     if (res.error) { setStep(1); return setErrors({ email: res.error }); }
     toast(role === 'customer' ? 'Account created! ₹100 welcome credit added 🎉' : 'Account created! Let\'s set up your restaurant.');
     nav(role === 'customer' ? '/app/select-cafes' : '/restaurant/onboarding', { replace: true });
@@ -88,10 +92,10 @@ export default function Signup() {
           <button className="mb-4 flex items-center gap-1 text-xs font-semibold text-muted" onClick={() => setStep(1)}><ArrowLeft size={14} /> Back</button>
           <span className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-500"><ShieldCheck size={28} /></span>
           <h1 className="mt-4 text-2xl font-extrabold">Verify your number</h1>
-          <p className="mt-1 text-sm text-muted">We sent a 6-digit code to <b>+91 {form.phone}</b></p>
+          <p className="mt-1 text-sm text-muted">Enter the demo code <b>123456</b>. SMS delivery is not configured.</p>
           <div className="mt-5"><OtpInput value={otp} onChange={setOtp} /></div>
           {errors.otp && <p className="mt-2 text-sm text-red-600">{errors.otp}</p>}
-          <Button size="lg" className="mt-5 w-full" onClick={create} icon={Check}>Create account</Button>
+          <Button size="lg" className="mt-5 w-full" onClick={create} loading={creating} icon={Check}>Create account</Button>
           {role === 'customer' && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">🎁 You&apos;ll get ₹100 in your Repeato wallet + code WELCOME50 for your first order.</p>}
         </>
       )}

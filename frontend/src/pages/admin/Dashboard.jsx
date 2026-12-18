@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { IndianRupee, Store, Users, ShoppingBag, Percent, Repeat } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
@@ -6,12 +6,28 @@ import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, PageHeader, StatCard, DataTable, Avatar } from '../../components/ui/index.jsx';
 import { inr, compact, timeAgo, PAY_LABEL } from '../../lib/format.js';
 import { dailySeries } from '../restaurant/Dashboard.jsx';
+import { useToast } from '../../components/ui/Toast.jsx';
 
 const PIE = ['#FF7A00', '#0F0F0F', '#FFB066', '#6B7280', '#10B981', '#6366F1'];
 
 export default function ADashboard() {
-  const { db, setRestaurantStatus } = useStore();
+  const { db, refreshAdminRestaurants, setRestaurantStatus } = useStore();
   const nav = useNavigate();
+  const toast = useToast();
+
+  useEffect(() => {
+    let active = true;
+    refreshAdminRestaurants().then((result) => {
+      if (active && result.error) toast(result.error, 'error');
+    });
+    return () => { active = false; };
+  }, [refreshAdminRestaurants, toast]);
+
+  const updateStatus = async (restaurantId, status) => {
+    const result = await setRestaurantStatus(restaurantId, status);
+    if (result.error) toast(result.error, 'error');
+  };
+
   const s = useMemo(() => {
     const valid = db.orders.filter((o) => o.status !== 'cancelled');
     const gmv = valid.reduce((a, o) => a + o.bill.total, 0);
@@ -49,8 +65,8 @@ export default function ADashboard() {
               <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-white p-3">
                 <span className="text-2xl">{r.emoji}</span>
                 <div className="flex-1"><Link to={`/admin/restaurants/${r.id}`} className="font-semibold hover:text-brand-600">{r.name}</Link><div className="text-xs text-muted">{r.area} · GSTIN {r.settings.gstin} · applied {timeAgo(r.joinedAt)}</div></div>
-                <Button size="sm" variant="outline" onClick={() => setRestaurantStatus(r.id, 'suspended')}>Reject</Button>
-                <Button size="sm" onClick={() => setRestaurantStatus(r.id, 'active')}>Approve</Button>
+                <Button size="sm" variant="outline" onClick={() => updateStatus(r.id, 'suspended')}>Reject</Button>
+                <Button size="sm" onClick={() => updateStatus(r.id, 'active')}>Approve</Button>
               </div>
             ))}
           </div>

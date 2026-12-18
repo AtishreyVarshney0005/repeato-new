@@ -1,16 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Star, Clock, MapPin, Search, Armchair, Bike, ShoppingBag, ChevronRight, Info, Flame, ArrowLeft, Ticket } from 'lucide-react';
+import { Star, Clock, MapPin, Search, ShoppingBag, ChevronRight, Info, Flame, ArrowLeft, Ticket } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
-import { Button, Modal, QtyStepper, Segmented, Toggle, VegMark, cx, EmptyState } from '../../components/ui/index.jsx';
+import { Button, Modal, QtyStepper, Toggle, VegMark, cx, EmptyState } from '../../components/ui/index.jsx';
 import { Cover, LoyaltyCard } from '../../components/RestaurantBits.jsx';
 import { unitPrice, isOnline } from '../../lib/pricing.js';
 import { inr } from '../../lib/format.js';
 
 export default function RestaurantMenu() {
   const { id } = useParams();
-  const { db, cart, addToCart, setCart, clearCart, currentUser } = useStore();
+  const { db, cart, addToCart, clearCart, currentUser, refreshActiveRestaurants, refreshRestaurantMenu } = useStore();
   const nav = useNavigate();
+  const toast = useToast();
   const r = db.restaurants.find((x) => x.id === id);
   const [cat, setCat] = useState('All');
   const [q, setQ] = useState('');
@@ -18,16 +19,26 @@ export default function RestaurantMenu() {
   const [pending, setPending] = useState(null); // item waiting for "replace cart?" confirmation
   const [info, setInfo] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const restaurantResult = await refreshActiveRestaurants();
+      if (restaurantResult.error) {
+        if (active) toast(restaurantResult.error, 'error');
+        return;
+      }
+      if (!restaurantResult.restaurants.some((restaurant) => restaurant.id === id)) return;
+      const menuResult = await refreshRestaurantMenu(id);
+      if (active && menuResult.error) toast(menuResult.error, 'error');
+    })();
+    return () => { active = false; };
+  }, [id, refreshActiveRestaurants, refreshRestaurantMenu, toast]);
+
   const items = useMemo(() => db.menuItems.filter((m) => m.restaurantId === id), [db.menuItems, id]);
   if (!r || r.status !== 'active') return <EmptyState title="Restaurant unavailable" body="This place isn't taking orders right now." action={<Link to="/app"><Button>Go home</Button></Link>} />;
 
   const s = r.settings;
-  const modeOptions = [
-    { value: 'dine-in', label: 'Dine-in', icon: Armchair, disabled: !s.modes.dineIn },
-    { value: 'delivery', label: 'Delivery', icon: Bike, disabled: !s.modes.delivery },
-    { value: 'takeaway', label: 'Takeaway', icon: ShoppingBag, disabled: !s.modes.takeaway },
-  ];
-  const mode = cart.mode || 'dine-in';
+  const mode = 'takeaway';
   const categories = ['All', ...Array.from(new Set(items.map((i) => i.category)))];
   const shown = items.filter((i) => (cat === 'All' || i.category === cat) && (!vegOnly || i.veg) && i.name.toLowerCase().includes(q.toLowerCase()));
   const grouped = shown.reduce((acc, i) => { (acc[i.category] = acc[i.category] || []).push(i); return acc; }, {});
@@ -65,19 +76,10 @@ export default function RestaurantMenu() {
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-3">
-                <Segmented options={modeOptions} value={mode} onChange={(v) => setCart({ mode: v })} />
-                {mode === 'dine-in' && (
-                  <label className="flex items-center gap-2 text-sm">
-                    <span className="text-muted">Table</span>
-                    <select className="input h-9 w-20 py-1" value={cart.table || ''} onChange={(e) => setCart({ table: e.target.value })}>
-                      <option value="">–</option>
-                      {Array.from({ length: s.dineIn.tables }).map((_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-                    </select>
-                  </label>
-                )}
+                <span className="chip bg-brand-50 text-brand-700"><ShoppingBag size={13} /> Takeaway only</span>
                 <button onClick={() => setInfo(true)} className="flex items-center gap-1 text-xs font-semibold text-brand-600"><Info size={14} />Charges</button>
               </div>
-              {isOnline(mode) && s.online.priceMarkupPct > 0 && <p className="mt-2 text-xs text-muted">Online menu prices include packaging & handling. Dine-in for the lowest prices.</p>}
+              {isOnline(mode) && s.online.priceMarkupPct > 0 && <p className="mt-2 text-xs text-muted">Takeaway prices include packaging & handling.</p>}
             </div>
           </div>
 
@@ -120,7 +122,7 @@ export default function RestaurantMenu() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2"><VegMark veg={it.veg} />{it.bestseller && <span className="chip bg-brand-50 px-1.5 py-0 text-[10px] text-brand-700"><Flame size={10} />Bestseller</span>}</div>
                           <h3 className="mt-1 font-semibold">{it.name}</h3>
-                          <div className="text-sm font-bold">{inr(p)} {p !== it.price && <span className="ml-1 text-xs font-medium text-muted line-through">{inr(it.price)} dine-in</span>}</div>
+                          <div className="text-sm font-bold">{inr(p)} {p !== it.price && <span className="ml-1 text-xs font-medium text-muted line-through">{inr(it.price)} base price</span>}</div>
                           <p className="mt-1 line-clamp-2 text-xs text-muted">{it.desc}</p>
                         </div>
                         <div className="flex flex-col items-center gap-2">
@@ -176,12 +178,10 @@ export default function RestaurantMenu() {
         <dl className="space-y-2 text-sm">
           {[
             ['GST', `${s.gstRate}% (CGST ${s.gstRate / 2}% + SGST ${s.gstRate / 2}%)`],
-            ['Dine-in service charge', `${s.dineIn.serviceChargePct}%`],
-            ['Online price markup', `${s.online.priceMarkupPct}%`],
-            ['Packaging (online)', inr(s.online.packagingFee)],
-            ['Delivery fee', `${inr(s.online.deliveryFee)} · free above ${inr(s.online.freeDeliveryAbove)}`],
-            ['Min. online order', inr(s.online.minOrder)],
-            ['Platform fee (online)', inr(db.platform.platformFee)],
+            ['Takeaway price markup', `${s.online.priceMarkupPct}%`],
+            ['Packaging', inr(s.online.packagingFee)],
+            ['Minimum order', inr(s.online.minOrder)],
+            ['Platform fee', inr(db.platform.platformFee)],
             ['GSTIN', s.gstin || '—'],
           ].map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="text-muted">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>)}
         </dl>

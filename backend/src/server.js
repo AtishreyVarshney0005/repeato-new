@@ -296,13 +296,22 @@ app.post('/api/restaurants', requireAuth, requireRole('restaurant'), asyncRoute(
     cuisine: z.string().trim().max(200).default(''), area: z.string().trim().min(1).max(120),
     city: z.string().trim().min(1).max(120), phone: z.string().trim().min(7).max(30),
     address: z.string().trim().min(4).max(500),
+    gstin: z.string().trim().max(20).default(''),
+    fssai: z.string().trim().max(20).default(''),
+    gstRate: z.number().min(0).max(28).default(5),
+    serviceChargePct: z.number().min(0).max(100).default(0),
+    tables: z.number().int().min(1).max(500).default(1),
+    priceMarkupPct: z.number().min(0).max(200).default(0),
+    packagingFee: z.number().min(0).max(100000).default(0),
+    deliveryFee: z.number().min(0).max(100000).default(0),
   });
   const input = validate(schema, req.body);
   const restaurantId = id();
   const settings = {
-    gstRate: 5, gstin: '', fssai: '',
-    dineIn: { serviceChargePct: 0, tables: 0 },
-    online: { priceMarkupPct: 0, packagingFee: 0, deliveryFee: 0, freeDeliveryAbove: 0, minOrder: 0 },
+    gstRate: input.gstRate, gstin: input.gstin, fssai: input.fssai,
+    modes: { dineIn: false, delivery: false, takeaway: true },
+    dineIn: { serviceChargePct: input.serviceChargePct, tables: input.tables },
+    online: { priceMarkupPct: input.priceMarkupPct, packagingFee: input.packagingFee, deliveryFee: input.deliveryFee, freeDeliveryAbove: 0, minOrder: 0 },
     loyalty: { coinsPer100: 5, maxRedeemPct: 20, stampTarget: 5, stampReward: 'Free beverage', stampRewardValue: 200 },
   };
   await pool.execute(
@@ -318,17 +327,34 @@ app.patch('/api/restaurants/:restaurantId', requireAuth, requireRole('restaurant
   const restaurant = await restaurantAccess(req.user, req.params.restaurantId);
   const schema = z.object({
     name: z.string().trim().min(2).max(160).optional(),
+    type: z.string().trim().min(2).max(60).optional(),
     cuisine: z.string().trim().max(200).optional(),
     area: z.string().trim().max(120).optional(),
     city: z.string().trim().max(120).optional(),
+    emoji: z.string().max(20).optional(),
+    cover: z.string().max(200).optional(),
+    costForTwo: z.number().nonnegative().max(10000000).optional(),
+    eta: z.string().trim().max(40).optional(),
     phone: z.string().trim().max(30).optional(),
     address: z.string().trim().max(500).optional(),
     settings: z.record(z.unknown()).optional(),
     status: req.user.role === 'admin' ? z.enum(['active', 'pending', 'suspended']).optional() : z.never().optional(),
   }).strict();
   const input = validate(schema, req.body);
+  const coverImage = input.settings?.coverImage;
+  if (coverImage !== undefined && coverImage !== '' && (
+    typeof coverImage !== 'string'
+    || coverImage.length > 700000
+    || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(coverImage)
+  )) {
+    throw fail(400, 'Restaurant image must be a compressed JPEG smaller than 700 KB.');
+  }
   const { settings: settingsPatch, ...fields } = input;
-  const columns = { name: 'name', cuisine: 'cuisine', area: 'area', city: 'city', phone: 'phone', address: 'address', status: 'status' };
+  const columns = {
+    name: 'name', type: 'type', cuisine: 'cuisine', area: 'area', city: 'city',
+    emoji: 'emoji', cover: 'cover', costForTwo: 'cost_for_two', eta: 'eta',
+    phone: 'phone', address: 'address', status: 'status',
+  };
   const assignments = [];
   const values = [];
   for (const [key, column] of Object.entries(columns)) {
@@ -578,18 +604,16 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
   const schema = z.object({
     restaurantId: z.string().uuid(),
     lines: z.array(z.object({ itemId: z.string().uuid(), qty: z.number().int().min(1).max(50) })).min(1).max(50),
-    mode: z.enum(['dine-in', 'delivery', 'takeaway']),
+    mode: z.literal('takeaway'),
     table: z.string().max(30).optional(),
     address: z.string().max(500).optional(),
     note: z.string().max(1000).optional(),
     couponCode: z.string().trim().max(50).optional(),
     coinsToUse: z.number().int().nonnegative().default(0),
     walletToUse: z.number().nonnegative().default(0),
-    paymentMethod: z.enum(['upi', 'card', 'netbanking', 'wallet', 'cash']).default('upi'),
+    paymentMethod: z.literal('cash').default('cash'),
   });
   const input = validate(schema, req.body);
-  if (input.mode === 'dine-in' && !input.table) throw fail(400, 'A table number is required for dine-in');
-  if (input.mode === 'delivery' && !input.address) throw fail(400, 'A delivery address is required');
 
   const connection = await pool.getConnection();
   let orderId;
@@ -663,7 +687,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
     }
 
     orderId = `RP${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
-    paymentStatus = input.paymentMethod === 'wallet' && payable === 0 ? 'paid' : 'pending';
+    paymentStatus = payable === 0 ? 'paid' : 'pending';
     await connection.execute(
       `INSERT INTO orders
        (id, user_id, restaurant_id, mode, table_number, delivery_address, note, status, payment_method, payment_status,

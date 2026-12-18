@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search, Heart } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { cx, EmptyState } from '../../components/ui/index.jsx';
@@ -6,11 +6,20 @@ import { RestaurantCard } from '../../components/RestaurantBits.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 
 export default function Explore() {
-  const { db, currentUser, updateUser } = useStore();
+  const { db, currentUser, refreshActiveRestaurants, updateUser } = useStore();
   const toast = useToast();
   const [q, setQ] = useState('');
   const [type, setType] = useState('All');
   const [sort, setSort] = useState('rating');
+
+  useEffect(() => {
+    let active = true;
+    refreshActiveRestaurants().then((result) => {
+      if (active && result.error) toast(result.error, 'error');
+    });
+    return () => { active = false; };
+  }, [refreshActiveRestaurants, toast]);
+
   const list = db.restaurants
     .filter((r) => r.status === 'active')
     .filter((r) => type === 'All' || r.type === type)

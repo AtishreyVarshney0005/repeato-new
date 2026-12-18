@@ -17,7 +17,7 @@ export default function APages() {
     },
     {
       title: 'Customer app', as: 'u-cust1', pages: [
-        ['Home', '/app'], ['Select visited cafes (onboarding)', '/app/select-cafes'], ['Scan table QR', '/app/select-cafes?scan=1'], ['Explore', '/app/explore'],
+        ['Home', '/app'], ['Select visited cafes (onboarding)', '/app/select-cafes'], ['Explore', '/app/explore'],
         ['Restaurant menu', '/app/r/r1'], ['Cart & checkout', '/app/cart'], ['Orders', '/app/orders'], ['Order detail & invoice', `/app/orders/${sampleOrder?.id}`],
         ['Order success & rewards', `/app/orders/${sampleOrder?.id}/success`], ['Rewards & wallet', '/app/rewards'], ['Notifications', '/app/notifications'], ['Profile', '/app/profile'],
       ],

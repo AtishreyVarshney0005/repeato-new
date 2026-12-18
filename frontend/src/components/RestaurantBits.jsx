@@ -5,9 +5,12 @@ import { tierFor } from '../lib/pricing.js';
 import { cx } from './ui/index.jsx';
 
 export function Cover({ restaurant, className = '', big }) {
+  const image = restaurant.coverImage || restaurant.settings?.coverImage;
   return (
     <div className={cx('relative grid place-items-center bg-gradient-to-br', restaurant.cover, className)}>
-      <span className={big ? 'text-7xl drop-shadow-lg' : 'text-5xl drop-shadow'}>{restaurant.emoji}</span>
+      {image
+        ? <img src={image} alt={restaurant.name} className="absolute inset-0 h-full w-full object-cover" />
+        : <span className={big ? 'text-7xl drop-shadow-lg' : 'text-5xl drop-shadow'}>{restaurant.emoji}</span>}
     </div>
   );
 }

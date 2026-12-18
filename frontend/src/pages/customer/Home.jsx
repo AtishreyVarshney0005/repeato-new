@@ -1,15 +1,26 @@
-import { Link, useNavigate } from 'react-router-dom';
-import { Wallet, Coins, Ticket, ChevronRight, Bike, Plus, RotateCcw, QrCode, Sparkles } from 'lucide-react';
+import { useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { Wallet, Coins, Ticket, ChevronRight, ShoppingBag, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, SectionTitle, StatusBadge, EmptyState } from '../../components/ui/index.jsx';
 import { RestaurantCard } from '../../components/RestaurantBits.jsx';
 import { inr, timeAgo, MODE_LABEL } from '../../lib/format.js';
 import { useReorder } from './useReorder.js';
+import { useToast } from '../../components/ui/Toast.jsx';
 
 export default function CustomerHome() {
-  const { currentUser, db } = useStore();
-  const nav = useNavigate();
+  const { currentUser, db, refreshActiveRestaurants } = useStore();
+  const toast = useToast();
   const reorder = useReorder();
+
+  useEffect(() => {
+    let active = true;
+    refreshActiveRestaurants().then((result) => {
+      if (active && result.error) toast(result.error, 'error');
+    });
+    return () => { active = false; };
+  }, [refreshActiveRestaurants, toast]);
+
   const mine = db.restaurants.filter((r) => currentUser.myRestaurants?.includes(r.id) && r.status === 'active');
   const myOrders = db.orders.filter((o) => o.userId === currentUser.id);
   const active = myOrders.filter((o) => !['completed', 'cancelled'].includes(o.status));
@@ -27,7 +38,6 @@ export default function CustomerHome() {
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{currentUser.name.split(' ')[0]} 👋</h1>
           <p className="mt-1 text-sm text-muted">Craving something from your favourite spots?</p>
         </div>
-        <Button variant="secondary" icon={QrCode} onClick={() => nav('/app/select-cafes?scan=1')}>Scan table QR</Button>
       </div>
 
       <div className="grid grid-cols-3 gap-3">
@@ -47,7 +57,7 @@ export default function CustomerHome() {
         const r = db.restaurants.find((x) => x.id === o.restaurantId);
         return (
           <Link key={o.id} to={`/app/orders/${o.id}`} className="flex items-center gap-3 rounded-2xl bg-ink p-4 text-white">
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand-500"><Bike size={22} /></span>
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand-500"><ShoppingBag size={22} /></span>
             <div className="min-w-0 flex-1">
               <div className="text-sm font-bold">{r.name} · {MODE_LABEL[o.mode]}</div>
               <div className="text-xs text-gray-400">#{o.id} · {timeAgo(o.createdAt)}</div>

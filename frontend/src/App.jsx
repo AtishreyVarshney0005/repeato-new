@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from './context/StoreContext.jsx';
 import { HOME_FOR } from './lib/navigation.js';
 
@@ -9,6 +9,7 @@ import DashboardLayout from './layouts/DashboardLayout.jsx';
 import Landing from './pages/public/Landing.jsx';
 import LegalPage from './pages/public/LegalPage.jsx';
 import Login from './pages/auth/Login.jsx';
+import AdminLogin from './pages/auth/AdminLogin.jsx';
 import Signup from './pages/auth/Signup.jsx';
 
 import CustomerHome from './pages/customer/Home.jsx';
@@ -57,6 +58,41 @@ function RequireRole({ role, children }) {
   const loc = useLocation();
   if (!currentUser) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
   if (currentUser.role !== role) return <Navigate to={HOME_FOR[currentUser.role]} replace />;
+  return children;
+}
+
+function RequireAdmin({ children }) {
+  const { currentUser, apiToken, verifyAdminSession, logout } = useStore();
+  const [status, setStatus] = useState(apiToken ? 'checking' : 'login');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!apiToken) {
+      setStatus('login');
+      return undefined;
+    }
+
+    let active = true;
+    setStatus('checking');
+    verifyAdminSession().then((result) => {
+      if (!active) return;
+      if (result.error || result.user?.role !== 'admin' || result.user.id !== currentUser?.id) {
+        logout();
+        setError(result.error || 'This account does not have administrator access.');
+        setStatus('login');
+        return;
+      }
+      setError('');
+      setStatus('authenticated');
+    });
+
+    return () => { active = false; };
+  }, [apiToken, currentUser?.id, logout, verifyAdminSession]);
+
+  if (status === 'checking') {
+    return <div className="grid min-h-screen place-items-center text-sm text-muted">Checking admin access…</div>;
+  }
+  if (status !== 'authenticated') return <AdminLogin initialError={error} />;
   return children;
 }
 
@@ -140,7 +176,7 @@ export default function App() {
           <Route path="profile" element={<RProfile />} />
         </Route>
 
-        <Route path="/admin" element={<RequireRole role="admin"><DashboardLayout area="admin" /></RequireRole>}>
+        <Route path="/admin" element={<RequireAdmin><DashboardLayout area="admin" /></RequireAdmin>}>
           <Route index element={<ADashboard />} />
           <Route path="restaurants" element={<ARestaurants />} />
           <Route path="restaurants/:id" element={<ARestaurantDetail />} />

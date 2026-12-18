@@ -32,6 +32,149 @@
   user-select: none;
 }
 
+.footer-vegetable-layer {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.footer-vegetable {
+  position: absolute;
+  top: -100px;
+  left: var(--vegetable-left);
+  display: block;
+  width: clamp(44px, 5.4vw, 78px);
+  opacity: 0;
+  animation: footer-vegetable-fall var(--fall-duration) cubic-bezier(0.45, 0, 0.8, 1) var(--fall-delay) infinite;
+  will-change: top, transform, opacity;
+}
+
+.footer-vegetable img {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 6px 6px rgb(0 0 0 / 28%));
+}
+
+.footer-vegetable--cabbage {
+  --vegetable-left: 5%;
+  --fall-duration: 8.8s;
+  --fall-delay: -5.2s;
+  --throw-x: 68px;
+  --middle-x: -26px;
+  --drift-x: 24px;
+  --rotation-a: 115deg;
+  --rotation-b: 232deg;
+  --rotation-c: 325deg;
+}
+
+.footer-vegetable--tomato {
+  --vegetable-left: 21%;
+  --fall-duration: 7.4s;
+  --fall-delay: -1.5s;
+  --throw-x: -48px;
+  --middle-x: 24px;
+  --drift-x: -32px;
+  --rotation-a: -96deg;
+  --rotation-b: -212deg;
+  --rotation-c: -335deg;
+  width: clamp(38px, 4.5vw, 64px);
+}
+
+.footer-vegetable--carrot {
+  --vegetable-left: 39%;
+  --fall-duration: 9.6s;
+  --fall-delay: -6.7s;
+  --throw-x: 55px;
+  --middle-x: -34px;
+  --drift-x: 38px;
+  --rotation-a: 128deg;
+  --rotation-b: 266deg;
+  --rotation-c: 390deg;
+  width: clamp(38px, 4.5vw, 66px);
+}
+
+.footer-vegetable--potato {
+  --vegetable-left: 57%;
+  --fall-duration: 8.1s;
+  --fall-delay: -3.8s;
+  --throw-x: 10px;
+  --middle-x: -8px;
+  --drift-x: 4px;
+  --rotation-a: -112deg;
+  --rotation-b: -242deg;
+  --rotation-c: -372deg;
+}
+
+.footer-vegetable--broccoli {
+  --vegetable-left: 75%;
+  --fall-duration: 7.7s;
+  --fall-delay: -0.8s;
+  --throw-x: 42px;
+  --middle-x: -36px;
+  --drift-x: 18px;
+  --rotation-a: 104deg;
+  --rotation-b: 224deg;
+  --rotation-c: 345deg;
+  width: clamp(46px, 5vw, 72px);
+}
+
+.footer-vegetable--lettuce {
+  --vegetable-left: 90%;
+  --fall-duration: 9.1s;
+  --fall-delay: -4.5s;
+  --throw-x: -45px;
+  --middle-x: 32px;
+  --drift-x: -20px;
+  --rotation-a: -122deg;
+  --rotation-b: -248deg;
+  --rotation-c: -375deg;
+  width: clamp(42px, 4.8vw, 68px);
+}
+
+@keyframes footer-vegetable-fall {
+  0% {
+    top: -100px;
+    transform: translate3d(0, 0, 0) rotate(-24deg) scale(0.82);
+    opacity: 0;
+  }
+  9% {
+    top: calc(9% - 100px);
+    opacity: 0.9;
+  }
+  24% {
+    top: calc(24% - 100px);
+    transform: translate3d(var(--throw-x), 0, 0) rotate(var(--rotation-a)) scale(1);
+    opacity: 0.95;
+  }
+  52% {
+    top: calc(52% - 100px);
+    transform: translate3d(var(--middle-x), 0, 0) rotate(var(--rotation-b)) scale(1.04);
+    opacity: 0.95;
+  }
+  78% {
+    top: calc(78% - 100px);
+    transform: translate3d(var(--drift-x), 0, 0) rotate(var(--rotation-c)) scale(0.92);
+    opacity: 0.9;
+  }
+  92% {
+    top: calc(100% - 24px);
+    transform: translate3d(var(--drift-x), 0, 0) rotate(var(--rotation-c)) scale(0.9);
+  }
+  96% {
+    top: calc(100% - 38px);
+    transform: translate3d(var(--drift-x), 0, 0) rotate(var(--rotation-c)) scale(1.02);
+  }
+  100% {
+    top: calc(100% + 100px);
+    transform: translate3d(var(--drift-x), 0, 0) rotate(var(--rotation-d, 360deg)) scale(0.84);
+    opacity: 0;
+  }
+}
+
 .repeato-footer * {
   box-sizing: border-box;
 }
@@ -224,6 +367,33 @@
     grid-column: 1 / -1;
   }
 
+  .footer-vegetable {
+    width: 48px;
+  }
+
+  .footer-vegetable--tomato,
+  .footer-vegetable--carrot,
+  .footer-vegetable--broccoli,
+  .footer-vegetable--lettuce {
+    --throw-x: 24px;
+    --middle-x: -16px;
+    --drift-x: 12px;
+  }
+
+  .footer-vegetable--potato {
+    --throw-x: 8px;
+    --middle-x: -4px;
+    --drift-x: 2px;
+  }
+
+  .footer-vegetable--tomato { left: 28%; }
+  .footer-vegetable--carrot { left: 53%; }
+  .footer-vegetable--potato { left: 77%; }
+  .footer-vegetable--broccoli,
+  .footer-vegetable--lettuce {
+    display: none;
+  }
+
   .footer-bottom {
     flex-direction: column;
     text-align: center;
@@ -238,9 +408,17 @@
   .footer-container {
     grid-template-columns: 1fr;
   }
+
+  .footer-vegetable {
+    width: 40px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .footer-vegetable {
+    display: none;
+  }
+
   .repeato-footer a {
     transition: none;
   }

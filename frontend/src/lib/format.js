@@ -36,7 +36,7 @@ export const ORDER_STATUS = {
 
 export const MODE_LABEL = { 'dine-in': 'Dine-in', delivery: 'Delivery', takeaway: 'Takeaway' };
 
-export const PAY_LABEL = { upi: 'UPI', card: 'Card', netbanking: 'Net banking', wallet: 'Repeato Wallet', cash: 'Cash', paylater: 'Pay Later' };
+export const PAY_LABEL = { upi: 'UPI', card: 'Card', netbanking: 'Net banking', wallet: 'Repeato Wallet', cash: 'Cash on pickup', paylater: 'Pay Later' };
 
 /** Next status a restaurant can move an order to. */
 export function nextStatus(order) {

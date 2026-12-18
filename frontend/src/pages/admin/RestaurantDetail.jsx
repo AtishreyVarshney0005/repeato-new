@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Eye, Ban, CheckCircle2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
@@ -6,15 +6,33 @@ import { AccountStatus, Button, Card, DataTable, Modal, StatCard, StatusBadge, T
 import { Cover } from '../../components/RestaurantBits.jsx';
 import { inr, dateTime, MODE_LABEL } from '../../lib/format.js';
 import { IndianRupee, ShoppingBag, Users, Star } from 'lucide-react';
+import { useToast } from '../../components/ui/Toast.jsx';
 
 export default function ARestaurantDetail() {
   const { id } = useParams();
-  const { db, setRestaurantStatus, impersonate, upsertMenuItem } = useStore();
+  const { db, refreshAdminRestaurants, setRestaurantStatus, impersonate, upsertMenuItem } = useStore();
   const nav = useNavigate();
+  const toast = useToast();
   const [tab, setTab] = useState('overview');
   const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    let active = true;
+    refreshAdminRestaurants().then((result) => {
+      if (active && result.error) toast(result.error, 'error');
+    });
+    return () => { active = false; };
+  }, [refreshAdminRestaurants, toast]);
+
   const r = db.restaurants.find((x) => x.id === id);
   if (!r) return <p>Not found. <Link to="/admin/restaurants" className="text-brand-600">Back</Link></p>;
+  const updateStatus = async (status) => {
+    const result = await setRestaurantStatus(r.id, status);
+    if (result.error) {
+      toast(result.error, 'error');
+      return false;
+    }
+    return true;
+  };
   const s = r.settings;
   const owner = db.users.find((u) => u.id === r.ownerId);
   const orders = db.orders.filter((o) => o.restaurantId === r.id);
@@ -36,7 +54,7 @@ export default function ARestaurantDetail() {
           </div>
           <div className="flex flex-wrap gap-2">
             {owner && <Button variant="outline" icon={Eye} onClick={() => { impersonate(owner.id); nav('/restaurant'); }}>View as owner</Button>}
-            {r.status === 'active' ? <Button variant="danger" icon={Ban} onClick={() => setConfirm(true)}>Suspend</Button> : <Button icon={CheckCircle2} onClick={() => setRestaurantStatus(r.id, 'active')}>{r.status === 'pending' ? 'Approve' : 'Reactivate'}</Button>}
+            {r.status === 'active' ? <Button variant="danger" icon={Ban} onClick={() => setConfirm(true)}>Suspend</Button> : <Button icon={CheckCircle2} onClick={() => updateStatus('active')}>{r.status === 'pending' ? 'Approve' : 'Reactivate'}</Button>}
           </div>
         </div>
       </Card>
@@ -89,7 +107,7 @@ export default function ARestaurantDetail() {
       )}
 
       <Modal open={confirm} onClose={() => setConfirm(false)} title={`Suspend ${r.name}?`} size="sm"
-        footer={<><Button variant="outline" onClick={() => setConfirm(false)}>Cancel</Button><Button variant="danger" onClick={() => { setRestaurantStatus(r.id, 'suspended'); setConfirm(false); }}>Suspend</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setConfirm(false)}>Cancel</Button><Button variant="danger" onClick={async () => { if (await updateStatus('suspended')) setConfirm(false); }}>Suspend</Button></>}>
         <p className="text-sm text-muted">The restaurant will disappear from customer search and can&apos;t take new orders. Live orders stay visible. This is reversible – you can reactivate any time. The action is recorded in the audit log.</p>
       </Modal>
     </div>

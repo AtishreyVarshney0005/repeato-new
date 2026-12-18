@@ -8,32 +8,51 @@ import { useToast } from '../../components/ui/Toast.jsx';
 const STEPS = [{ t: 'Restaurant details', i: Store }, { t: 'Tax & licences', i: Receipt }, { t: 'Charges', i: Percent }];
 
 export default function ROnboarding() {
-  const { createRestaurant, currentUser, db, logout } = useStore();
+  const { createRestaurant, createRestaurantRemote, apiToken, currentUser, db, logout } = useStore();
   const nav = useNavigate();
   const toast = useToast();
   const [step, setStep] = useState(0);
   const [done, setDone] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const base = db.restaurants[0].settings;
   const [f, setF] = useState({
     name: '', type: 'Cafe', cuisine: '', address: '', area: '', city: 'Bengaluru', phone: currentUser.phone || '',
-    gstin: '', fssai: '', gstRate: 5, serviceChargePct: 5, tables: 10, priceMarkupPct: 10, packagingFee: 20, deliveryFee: 40,
+    gstin: '', fssai: '', gstRate: 5, priceMarkupPct: 10, packagingFee: 20,
   });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   if (currentUser.restaurantId && !done) return <Navigate to="/restaurant" replace />;
 
-  const next = () => {
+  const next = async () => {
     if (step === 0 && (!f.name.trim() || !f.address.trim() || !f.area.trim())) return toast('Fill in name, address and area', 'error');
     if (step === 1 && (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(f.gstin) || f.fssai.length !== 14)) return toast('Enter a valid GSTIN and 14-digit FSSAI number', 'error');
     if (step < 2) return setStep(step + 1);
-    createRestaurant({
+    setSubmitting(true);
+    const data = {
       name: f.name, type: f.type, cuisine: f.cuisine || f.type, address: f.address, area: f.area, city: f.city, phone: f.phone,
+      gstin: f.gstin, fssai: f.fssai, gstRate: Number(f.gstRate),
+      priceMarkupPct: Number(f.priceMarkupPct), packagingFee: Number(f.packagingFee),
+    };
+    let restaurantId;
+    if (apiToken) {
+      const result = await createRestaurantRemote(data);
+      if (result.error) {
+        setSubmitting(false);
+        return toast(result.error, 'error');
+      }
+      restaurantId = result.restaurant.id;
+    }
+    createRestaurant({
+      ...data,
+      id: restaurantId,
+      apiManaged: Boolean(apiToken),
       settings: {
         ...structuredClone(base), gstin: f.gstin, fssai: f.fssai, gstRate: Number(f.gstRate),
-        dineIn: { serviceChargePct: Number(f.serviceChargePct), tables: Number(f.tables) },
-        online: { ...base.online, priceMarkupPct: Number(f.priceMarkupPct), packagingFee: Number(f.packagingFee), deliveryFee: Number(f.deliveryFee) },
+        modes: { dineIn: false, delivery: false, takeaway: true },
+        online: { ...base.online, priceMarkupPct: Number(f.priceMarkupPct), packagingFee: Number(f.packagingFee) },
       },
     });
+    setSubmitting(false);
     setDone(true);
   };
 
@@ -81,17 +100,14 @@ export default function ROnboarding() {
               )}
               {step === 2 && (
                 <div className="grid gap-4 sm:grid-cols-3">
-                  <Field label="Dine-in service charge"><Input type="number" value={f.serviceChargePct} onChange={set('serviceChargePct')} suffix="%" /></Field>
-                  <Field label="Tables"><Input type="number" value={f.tables} onChange={set('tables')} /></Field>
-                  <Field label="Online markup"><Input type="number" value={f.priceMarkupPct} onChange={set('priceMarkupPct')} suffix="%" /></Field>
+                  <Field label="Takeaway price markup"><Input type="number" value={f.priceMarkupPct} onChange={set('priceMarkupPct')} suffix="%" /></Field>
                   <Field label="Packaging fee"><Input type="number" value={f.packagingFee} onChange={set('packagingFee')} suffix="₹" /></Field>
-                  <Field label="Delivery fee"><Input type="number" value={f.deliveryFee} onChange={set('deliveryFee')} suffix="₹" /></Field>
-                  <p className="text-xs text-muted sm:col-span-3">You can fine-tune everything later under Charges & GST.</p>
+                  <p className="text-xs text-muted sm:col-span-3">Customers place takeaway orders and pay in cash at pickup. You can fine-tune charges later under Charges & GST.</p>
                 </div>
               )}
               <div className="mt-6 flex justify-end gap-2 border-t pt-4">
                 {step > 0 && <Button variant="outline" onClick={() => setStep(step - 1)}>Back</Button>}
-                <Button onClick={next}>{step < 2 ? 'Continue' : 'Submit for approval'}</Button>
+                <Button onClick={next} loading={submitting}>{step < 2 ? 'Continue' : 'Submit for approval'}</Button>
               </div>
             </div>
           </>

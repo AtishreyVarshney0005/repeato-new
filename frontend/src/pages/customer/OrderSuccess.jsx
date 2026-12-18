@@ -33,7 +33,11 @@ export default function OrderSuccess() {
         <span className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-emerald-500 text-white shadow-xl shadow-emerald-500/30" style={{ animation: 'pop .5s ease' }}><Check size={44} strokeWidth={3} /></span>
         <h1 className="mt-4 text-2xl font-extrabold tracking-tight">Order placed!</h1>
         <p className="text-sm text-muted">#{o.id} · {r.name} · {MODE_LABEL[o.mode]}{o.table ? ` · Table ${o.table}` : ''}</p>
-        <p className="mt-1 text-sm">{o.payment.method === 'cash' ? <>Pay <b>{inr(o.bill.payable)}</b> in cash {o.mode === 'delivery' ? 'on delivery' : 'at the counter'}</> : <>Paid <b>{inr(o.bill.payable)}</b> via {PAY_LABEL[o.payment.method]}</>}</p>
+        <p className="mt-1 text-sm">{o.payment.method === 'cash'
+          ? o.bill.payable > 0
+            ? <>Pay <b>{inr(o.bill.payable)}</b> in cash when you pick up your order</>
+            : <>Paid fully using rewards</>
+          : <>Paid <b>{inr(o.bill.payable)}</b> via {PAY_LABEL[o.payment.method]}</>}</p>
       </div>
 
       <Card className="mt-6 overflow-hidden">

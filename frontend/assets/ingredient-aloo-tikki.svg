@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 140" fill="none">
+  <defs>
+    <radialGradient id="tikki" cx="38%" cy="28%" r="74%">
+      <stop stop-color="#F9C76B" />
+      <stop offset=".58" stop-color="#D98931" />
+      <stop offset="1" stop-color="#A94F1D" />
+    </radialGradient>
+    <filter id="shadow" x="7" y="12" width="166" height="120" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="4" />
+    </filter>
+  </defs>
+  <ellipse cx="92" cy="117" rx="68" ry="8" fill="#54290F" fill-opacity=".2" filter="url(#shadow)" />
+  <path d="M22 69C19 49 34 31 56 26C72 12 96 20 110 24C136 20 157 39 158 58C168 72 157 96 139 101C124 116 97 108 81 111C60 117 37 105 33 93C22 88 16 79 22 69Z" fill="#8C3D18" />
+  <path d="M27 67C25 49 39 35 58 31C74 18 95 25 110 29C132 25 151 42 152 59C160 73 151 91 135 97C119 109 98 102 81 105C63 110 43 101 38 90C28 85 23 76 27 67Z" fill="url(#tikki)" />
+  <path d="M42 56C54 41 74 34 93 38C107 39 122 44 131 55" stroke="#FFE1A0" stroke-linecap="round" stroke-opacity=".62" stroke-width="4" />
+  <path d="M52 83C69 92 103 93 124 81" stroke="#874016" stroke-linecap="round" stroke-opacity=".52" stroke-width="3" />
+  <g fill="#6A381B">
+    <ellipse cx="53" cy="67" rx="3" ry="2" transform="rotate(-22 53 67)" />
+    <ellipse cx="76" cy="52" rx="2.5" ry="1.7" transform="rotate(18 76 52)" />
+    <ellipse cx="101" cy="65" rx="3" ry="2" transform="rotate(-31 101 65)" />
+    <ellipse cx="128" cy="70" rx="2.5" ry="1.6" transform="rotate(22 128 70)" />
+    <ellipse cx="71" cy="82" rx="2.5" ry="1.6" transform="rotate(-18 71 82)" />
+    <ellipse cx="111" cy="46" rx="2" ry="1.5" transform="rotate(24 111 46)" />
+  </g>
+  <g fill="#3D7E31">
+    <path d="M65 61C66 55 71 54 74 57C73 61 69 63 65 61Z" />
+    <path d="M113 83C115 77 120 77 123 80C121 84 117 85 113 83Z" />
+  </g>
+</svg>

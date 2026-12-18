@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "check": "node --check src/server.js && node --check src/db.js"
+    "check": "node --check src/server.js && node --check src/db.js && node --check src/provision-admin.js",
+    "admin:setup": "node src/provision-admin.js"
   },
   "engines": {
     "node": ">=18"

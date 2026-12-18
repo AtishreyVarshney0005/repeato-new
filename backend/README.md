@@ -8,6 +8,7 @@ Express REST API for the Repeato frontend. Requires Node.js 18+ and MySQL 8.0+.
 2. Copy `.env.example` to `.env`, then set the MySQL credentials and a random `JWT_SECRET` of at least 32 characters. If your MySQL server requires TLS, set `DB_SSL_CA` to its trusted CA certificate file path; do not enable unverified public-key retrieval.
 3. From this directory run `npm install`, then `npm run dev`.
 4. The API listens on `http://localhost:4000`; `GET /api/health` checks the database connection.
+5. To create or update the administrator, set `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`, then run `npm run admin:setup`. This explicitly promotes the configured email to admin and resets its password; the password is hashed before it is stored.
 
 ## Routes
 
@@ -25,7 +26,7 @@ Express REST API for the Repeato frontend. Requires Node.js 18+ and MySQL 8.0+.
 | GET | `/api/restaurants?q=` | Public; active restaurants |
 | GET | `/api/restaurants/:restaurantId/menu` | Public; active restaurant menu |
 | GET | `/api/restaurants/:restaurantId/campaigns` | Public; active restaurant campaigns |
-| POST | `/api/restaurants` | Restaurant account |
+| POST | `/api/restaurants` | Restaurant account; creates an owner profile with tax and charge settings |
 | PATCH | `/api/restaurants/:restaurantId` | Owning restaurant or admin |
 | PUT | `/api/restaurants/:restaurantId/menu/:itemId` | Owning restaurant or admin; use `new` as the item ID to create |
 | DELETE | `/api/restaurants/:restaurantId/menu/:itemId` | Owning restaurant or admin |
@@ -46,13 +47,13 @@ Express REST API for the Repeato frontend. Requires Node.js 18+ and MySQL 8.0+.
 | PATCH | `/api/admin/users/:userId/status`, `/api/admin/restaurants/:restaurantId/status`, `/api/admin/coupons/:couponId`, `/api/admin/settings` | Admin |
 | POST | `/api/admin/coupons` | Admin |
 
-Send `Authorization: Bearer <token>` on protected routes. Signup/login return a `user` and a short-lived JWT `token`. Restaurant accounts must create a restaurant profile before managing its menu; new restaurants start as `pending`.
+Send `Authorization: Bearer <token>` on protected routes. Signup/login return a `user` and a short-lived JWT `token`. Restaurant accounts must create a restaurant profile before managing its menu; new restaurants start as `pending`. Owners can save a compressed JPEG cover image in the restaurant settings through the profile update route.
 
-Order creation takes item IDs and quantities, not client prices or bill totals. The API reads current menu prices/settings, checks coupon/wallet/loyalty balances and stores the order in one SQL transaction. Online gateway payments are **not** integrated: non-cash orders remain `pending` until a payment provider and verified webhook are added. Never mark them paid based only on a browser request.
+Order creation takes item IDs and quantities, not client prices or bill totals. The API reads current menu prices/settings, checks coupon/wallet/loyalty balances and stores the order in one SQL transaction. Customer orders are takeaway-only and cash is due at pickup; other modes and payment methods are rejected. Online gateway payments are **not** integrated.
 
 On eligible completed orders the API records loyalty coins, stamps, cashback and a customer notification in the same transaction. Cash orders are marked paid when completed; other payment types require a verified payment integration before they can be completed.
 
-Public signup cannot create admins. Create the first admin through a controlled operator action (for example, promote a verified account's `users.role` to `admin` in MySQL); do not expose admin role assignment through the public API.
+Public signup can create customer or restaurant accounts; restaurant owners complete their restaurant profile after sign-up. Public signup cannot create admins. Use the operator-only `npm run admin:setup` command to provision an administrator; do not expose admin role assignment through the public API.
 
 ## Remaining integrations
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Save, Armchair, Bike, Receipt, Coins, RotateCcw } from 'lucide-react';
+import { Save, Receipt, Coins, RotateCcw } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
-import { Button, Card, Field, Input, PageHeader, Select, Toggle } from '../../components/ui/index.jsx';
+import { Button, Card, Field, Input, PageHeader, Select } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import { computeBill } from '../../lib/pricing.js';
 import { useMyRestaurant } from './useMyRestaurant.js';
@@ -32,8 +32,7 @@ export default function RCharges() {
     const sample = menu.slice(0, 2).map((item) => ({ item, qty: 1 }));
     const fake = { ...r, settings: s };
     return {
-      dine: computeBill(sample, fake, db.platform, { mode: 'dine-in' }),
-      online: computeBill(sample, fake, db.platform, { mode: 'delivery' }),
+      takeaway: computeBill(sample, fake, db.platform, { mode: 'takeaway' }),
       sample,
     };
   }, [s, menu, r, db.platform]);
@@ -41,14 +40,14 @@ export default function RCharges() {
   const gstinErr = s.gstin && !GSTIN_RE.test(s.gstin) ? 'Format: 22AAAAA0000A1Z5' : null;
   const save = () => {
     if (gstinErr) return toast('Fix the GSTIN format before saving', 'error');
-    if (s.dineIn.serviceChargePct > 20 || s.online.priceMarkupPct > 50) return toast('Service charge max 20%, markup max 50%', 'error');
+    if (s.online.priceMarkupPct > 50) return toast('Markup max 50%', 'error');
     updateRestaurant(r.id, { settings: s }, 'restaurant.settings.update');
     toast('Charges & tax settings saved – live for new orders');
   };
 
   return (
     <div>
-      <PageHeader title="Charges & GST" subtitle="Set taxes and fees for dine-in and online orders. Customers see these on the bill."
+      <PageHeader title="Charges & GST" subtitle="Set taxes and fees for takeaway orders. Customers see these on the bill."
         actions={<><Button variant="outline" icon={RotateCcw} disabled={!dirty} onClick={() => setS(structuredClone(r.settings))}>Discard</Button><Button icon={Save} disabled={!dirty} onClick={save}>Save changes</Button></>} />
 
       <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
@@ -65,33 +64,15 @@ export default function RCharges() {
           </Card>
 
           <Card className="p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 font-bold"><Armchair size={18} className="text-brand-500" /> Dine-in</h2>
-              <label className="flex items-center gap-2 text-sm">Accept dine-in <Toggle checked={s.modes.dineIn} onChange={(v) => set('modes.dineIn', v)} label="Dine-in" /></label>
-            </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Field label="Service charge" hint="Shown as optional to the guest">{numIn('dineIn.serviceChargePct', { suffix: '%' })}</Field>
-              <Field label="Number of tables" hint="Used for table selection & QR codes">{numIn('dineIn.tables')}</Field>
-            </div>
-          </Card>
-
-          <Card className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 font-bold"><Bike size={18} className="text-brand-500" /> Online orders</h2>
-              <div className="flex gap-4 text-sm">
-                <label className="flex items-center gap-2">Delivery <Toggle checked={s.modes.delivery} onChange={(v) => set('modes.delivery', v)} label="Delivery" /></label>
-                <label className="flex items-center gap-2">Takeaway <Toggle checked={s.modes.takeaway} onChange={(v) => set('modes.takeaway', v)} label="Takeaway" /></label>
-              </div>
+              <h2 className="flex items-center gap-2 font-bold">Takeaway orders</h2>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
-              <Field label="Online price markup" hint="Added to menu prices online">{numIn('online.priceMarkupPct', { suffix: '%' })}</Field>
+              <Field label="Takeaway price markup" hint="Added to menu prices">{numIn('online.priceMarkupPct', { suffix: '%' })}</Field>
               <Field label="Packaging charge">{numIn('online.packagingFee', { suffix: '₹' })}</Field>
-              <Field label="Delivery fee">{numIn('online.deliveryFee', { suffix: '₹' })}</Field>
-              <Field label="Free delivery above">{numIn('online.freeDeliveryAbove', { suffix: '₹' })}</Field>
               <Field label="Minimum order value">{numIn('online.minOrder', { suffix: '₹' })}</Field>
-              <Field label="Delivery radius">{numIn('online.radiusKm', { suffix: 'km' })}</Field>
             </div>
-            <p className="mt-3 text-xs text-muted">A platform fee of ₹{db.platform.platformFee} per online order is set by Repeato and shown separately.</p>
+            <p className="mt-3 text-xs text-muted">A platform fee of ₹{db.platform.platformFee} per takeaway order is set by Repeato and shown separately.</p>
           </Card>
 
           <Card className="p-5">
@@ -111,8 +92,7 @@ export default function RCharges() {
             <h3 className="font-bold">Live bill preview</h3>
             <p className="text-xs text-muted">{preview.sample.map((l) => l.item.name).join(' + ')}</p>
             <div className="mt-4 space-y-5">
-              <div><div className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Armchair size={15} /> Dine-in</div><BillSummary bill={preview.dine} mode="dine-in" compact /></div>
-              <div className="border-t pt-4"><div className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Bike size={15} /> Delivery</div><BillSummary bill={preview.online} mode="delivery" compact /></div>
+              <div><div className="mb-2 flex items-center gap-1.5 text-sm font-semibold">Takeaway</div><BillSummary bill={preview.takeaway} mode="takeaway" compact /></div>
             </div>
           </Card>
         </div>

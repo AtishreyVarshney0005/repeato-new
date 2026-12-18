@@ -15,7 +15,7 @@ export function useReorder() {
       if (mi && mi.available) items[mi.id] = l.qty; else skipped++;
     });
     if (!Object.keys(items).length) return toast('These items are no longer available', 'error');
-    setCart({ restaurantId: order.restaurantId, items, mode: order.mode, table: order.table || '', couponId: null, coinsToUse: 0, walletOn: false });
+    setCart({ restaurantId: order.restaurantId, items, mode: 'takeaway', table: '', addressId: null, couponId: null, coinsToUse: 0, walletOn: false });
     if (skipped) toast(`${skipped} item(s) unavailable and were skipped`, 'info');
     nav('/app/cart');
   };

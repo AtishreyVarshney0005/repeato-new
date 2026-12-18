@@ -41,7 +41,7 @@ const defaultSettings = (o = {}) => ({
   fssai: '',
   dineIn: { serviceChargePct: 5, tables: 12 },
   online: { priceMarkupPct: 10, packagingFee: 20, deliveryFee: 40, freeDeliveryAbove: 499, minOrder: 149, radiusKm: 6 },
-  modes: { dineIn: true, delivery: true, takeaway: true },
+  modes: { dineIn: false, delivery: false, takeaway: true },
   loyalty: { coinsPer100: 5, maxRedeemPct: 20, stampTarget: 5, stampReward: 'Free beverage (up to ₹200)', stampRewardValue: 200 },
   ...o,
 });
@@ -152,7 +152,6 @@ export const users = [
   { id: 'u-own4', role: 'restaurant', name: 'Marco D\'Souza', email: 'owner@napoli.in', phone: '+91 98450 44556', password: 'demo123', status: 'active', joinedAt: NOW - 90 * DAY, restaurantId: 'r4' },
   { id: 'u-own5', role: 'restaurant', name: 'Lakshmi Narayan', email: 'owner@dosajunction.in', phone: '+91 98450 55667', password: 'demo123', status: 'active', joinedAt: NOW - 300 * DAY, restaurantId: 'r5' },
   { id: 'u-own6', role: 'restaurant', name: 'Tanya Mehra', email: 'owner@coldpress.in', phone: '+91 98450 66778', password: 'demo123', status: 'active', joinedAt: NOW - 3 * DAY, restaurantId: 'r6' },
-  { id: 'u-admin', role: 'admin', name: 'Repeato Admin', email: 'admin@repeato.app', phone: '+91 90000 99999', password: 'demo123', status: 'active', joinedAt: NOW - 400 * DAY },
 ];
 
 // Generated customers

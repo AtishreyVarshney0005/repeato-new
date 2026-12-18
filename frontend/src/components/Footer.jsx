@@ -3,11 +3,25 @@ import { MapPin } from 'lucide-react';
 import { Logo } from './ui/index.jsx';
 import { useStore } from '../context/StoreContext.jsx';
 import { HOME_FOR, PUBLIC_SECTION_LINKS, scrollToPublicSection } from '../lib/navigation.js';
+import cabbageImage from '../../assets/ingredient-cabbage.webp';
+import tomatoImage from '../../assets/ingredient-tomato.webp';
+import lettuceImage from '../../assets/ingredient-lettuce.webp';
+import carrotImage from '../../assets/ingredient-carrot.webp';
+import potatoImage from '../../assets/ingredient-potato.webp';
+import broccoliImage from '../../assets/ingredient-broccoli.webp';
 import './footer.css';
 
 const copyrightYear = new Date().getFullYear();
 const instagramUrl = 'https://www.instagram.com/repeato.online?hvrq=NG1vYm1rYXc2bDd4';
 const linkedinUrl = 'https://www.linkedin.com/company/repeatoonline/posts/?feedView=all';
+const fallingVegetables = [
+  { name: 'Cabbage', image: cabbageImage, className: 'footer-vegetable--cabbage' },
+  { name: 'Tomato', image: tomatoImage, className: 'footer-vegetable--tomato' },
+  { name: 'Carrot', image: carrotImage, className: 'footer-vegetable--carrot' },
+  { name: 'Potato', image: potatoImage, className: 'footer-vegetable--potato' },
+  { name: 'Broccoli', image: broccoliImage, className: 'footer-vegetable--broccoli' },
+  { name: 'Lettuce', image: lettuceImage, className: 'footer-vegetable--lettuce' },
+];
 
 function InstagramMark() {
   return (
@@ -49,13 +63,20 @@ export default function Footer() {
       title: 'Restaurant Partners',
       links: [
         { name: 'Partner With Us', path: '/signup?role=restaurant' },
-        { name: 'Partner Login', path: '/login' },
+        { name: 'Partner Login', path: '/login?role=restaurant' },
       ],
     },
   ];
 
   return (
     <footer className="repeato-footer">
+      <div className="footer-vegetable-layer" aria-hidden="true">
+        {fallingVegetables.map((vegetable) => (
+          <span className={`footer-vegetable ${vegetable.className}`} key={vegetable.name}>
+            <img src={vegetable.image} alt="" draggable="false" decoding="async" />
+          </span>
+        ))}
+      </div>
       <div className="footer-container">
         <div className="footer-brand">
           <div className="footer-brand-logo">

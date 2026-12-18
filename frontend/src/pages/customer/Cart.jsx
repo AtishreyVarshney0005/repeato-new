@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ShoppingCart, Ticket, Coins, Wallet, ChevronRight, Armchair, Bike, ShoppingBag, MapPin, X, Check, Sparkles, AlertTriangle } from 'lucide-react';
+import { ShoppingCart, Ticket, Coins, Wallet, ChevronRight, ShoppingBag, X, Check, Sparkles, AlertTriangle } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
-import { Button, Card, EmptyState, Input, Modal, QtyStepper, Segmented, Toggle, VegMark } from '../../components/ui/index.jsx';
+import { Button, Card, EmptyState, Input, Modal, QtyStepper, Toggle, VegMark } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import { evaluateCoupon } from '../../lib/pricing.js';
 import { inr } from '../../lib/format.js';
@@ -22,7 +22,7 @@ export default function Cart() {
     return <Card><EmptyState icon={ShoppingCart} title="Your cart is empty" body="Pick one of your cafes and add something tasty." action={<Link to="/app"><Button>Browse cafes</Button></Link>} /></Card>;
   }
   const s = r.settings;
-  const mode = cart.mode;
+  const mode = 'takeaway';
 
   const applyCoupon = (c) => {
     const res = evaluateCoupon(c, { itemTotal: bill.itemTotal, restaurantId: r.id, userId: currentUser.id });
@@ -37,7 +37,7 @@ export default function Cart() {
     applyCoupon(c);
   };
 
-  const blocked = (mode === 'dine-in' && !cart.table) || (mode === 'delivery' && !cart.addressId && !currentUser.addresses?.length) || bill.minOrderShortfall > 0;
+  const blocked = bill.minOrderShortfall > 0;
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_380px]">
@@ -49,36 +49,10 @@ export default function Cart() {
             <span className="grid h-12 w-12 place-items-center rounded-xl bg-canvas text-2xl">{r.emoji}</span>
             <div className="flex-1"><Link to={`/app/r/${r.id}`} className="font-bold hover:text-brand-600">{r.name}</Link><div className="text-xs text-muted">{r.area}</div></div>
           </div>
-          <div className="mt-4">
-            <Segmented value={mode} onChange={(v) => setCart({ mode: v })} options={[
-              { value: 'dine-in', label: 'Dine-in', icon: Armchair, disabled: !s.modes.dineIn },
-              { value: 'delivery', label: 'Delivery', icon: Bike, disabled: !s.modes.delivery },
-              { value: 'takeaway', label: 'Takeaway', icon: ShoppingBag, disabled: !s.modes.takeaway },
-            ]} />
+          <div className="mt-4 flex items-center gap-2 rounded-xl bg-canvas p-3 text-sm text-muted">
+            <ShoppingBag size={18} className="text-brand-500" />
+            Takeaway only. Pay in cash when you pick up your order.
           </div>
-          {mode === 'dine-in' && (
-            <div className="mt-3 flex items-center gap-3 rounded-xl bg-canvas p-3 text-sm">
-              <Armchair size={18} className="text-brand-500" /> Table number
-              <select className="input ml-auto h-9 w-24 py-1" value={cart.table || ''} onChange={(e) => setCart({ table: e.target.value })}>
-                <option value="">Select</option>
-                {Array.from({ length: s.dineIn.tables }).map((_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-              </select>
-            </div>
-          )}
-          {mode === 'delivery' && (
-            <div className="mt-3 space-y-2">
-              {(currentUser.addresses || []).map((a, i) => (
-                <label key={a.id} className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50/50">
-                  <input type="radio" name="addr" className="mt-1 accent-brand-500" checked={(cart.addressId || currentUser.addresses[0]?.id) === a.id} onChange={() => setCart({ addressId: a.id })} />
-                  <MapPin size={16} className="mt-0.5 text-brand-500" />
-                  <div><b>{a.label}</b><div className="text-muted">{a.line}</div></div>
-                  {i === 0 && <span className="ml-auto text-[11px] text-muted">Default</span>}
-                </label>
-              ))}
-              {!currentUser.addresses?.length && <Link to="/app/profile" className="text-sm font-semibold text-brand-600">+ Add a delivery address</Link>}
-            </div>
-          )}
-          {mode === 'takeaway' && <p className="mt-3 rounded-xl bg-canvas p-3 text-sm text-muted">Pick up at the counter in ~15 min. We&apos;ll notify you when it&apos;s ready.</p>}
         </Card>
 
         <Card className="divide-y">
@@ -99,7 +73,6 @@ export default function Cart() {
         </Card>
 
         {bill.minOrderShortfall > 0 && <p className="flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800"><AlertTriangle size={16} /> Add {inr(bill.minOrderShortfall)} more – minimum online order is {inr(s.online.minOrder)}.</p>}
-        {bill.freeDeliveryGap > 0 && <p className="rounded-xl bg-sky-50 p-3 text-sm text-sky-800">🛵 Add {inr(bill.freeDeliveryGap)} more for FREE delivery</p>}
       </div>
 
       <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
@@ -150,9 +123,8 @@ export default function Cart() {
           {bill.savings > 0 && <div className="mt-3 rounded-xl bg-emerald-50 p-2.5 text-center text-xs font-semibold text-emerald-700">🎉 You&apos;re saving {inr(bill.savings)} on this order</div>}
           <div className="mt-3 flex items-center gap-2 rounded-xl bg-brand-50 p-2.5 text-xs text-brand-800"><Sparkles size={14} /> You&apos;ll earn ~{Math.floor((bill.itemTotal - bill.couponDiscount) / 100) * s.loyalty.coinsPer100}+ coins & 1 stamp</div>
           <Button size="lg" className="mt-4 w-full" disabled={blocked} onClick={() => nav('/app/pay')} iconRight={ChevronRight}>
-            Proceed to pay {inr(bill.payable)}
+            Continue to place order · {inr(bill.payable)}
           </Button>
-          {mode === 'dine-in' && !cart.table && <p className="mt-2 text-center text-xs text-amber-700">Select your table number to continue</p>}
         </Card>
       </div>
 

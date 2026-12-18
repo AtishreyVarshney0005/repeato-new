@@ -41,7 +41,7 @@ export function evaluateCoupon(coupon, { itemTotal, restaurantId, userId, now = 
  * @param opts    { mode, coupon, coinsToUse, walletToUse, coinBalance, walletBalance, userId }
  */
 export function computeBill(lines, restaurant, platform, opts = {}) {
-  const { mode = 'dine-in', coupon = null, coinsToUse = 0, walletToUse = 0, coinBalance = 0, walletBalance = 0, userId } = opts;
+  const { mode = 'takeaway', coupon = null, coinsToUse = 0, walletToUse = 0, coinBalance = 0, walletBalance = 0, userId } = opts;
   const s = restaurant.settings;
   const online = isOnline(mode);
 

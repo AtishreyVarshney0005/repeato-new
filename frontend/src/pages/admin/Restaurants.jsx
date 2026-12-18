@@ -1,15 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { AccountStatus, Button, Card, DataTable, PageHeader, Tabs } from '../../components/ui/index.jsx';
 import { inr, date } from '../../lib/format.js';
+import { useToast } from '../../components/ui/Toast.jsx';
 
 export default function ARestaurants() {
-  const { db, setRestaurantStatus } = useStore();
+  const { db, refreshAdminRestaurants, setRestaurantStatus } = useStore();
   const nav = useNavigate();
+  const toast = useToast();
   const [tab, setTab] = useState('all');
   const [q, setQ] = useState('');
+  useEffect(() => {
+    let active = true;
+    refreshAdminRestaurants().then((result) => {
+      if (active && result.error) toast(result.error, 'error');
+    });
+    return () => { active = false; };
+  }, [refreshAdminRestaurants, toast]);
+
+  const updateStatus = async (id, status) => {
+    const result = await setRestaurantStatus(id, status);
+    if (result.error) toast(result.error, 'error');
+  };
+
   const rows = db.restaurants
     .filter((r) => tab === 'all' || r.status === tab)
     .filter((r) => `${r.name} ${r.area} ${r.settings.gstin}`.toLowerCase().includes(q.toLowerCase()))
@@ -37,8 +52,8 @@ export default function ARestaurants() {
           { key: 'status', label: 'Status', render: (r) => <AccountStatus status={r.status} /> },
           { key: 'act', label: '', render: (r) => (
             <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-              {r.status !== 'active' && <Button size="sm" onClick={() => setRestaurantStatus(r.id, 'active')}>{r.status === 'pending' ? 'Approve' : 'Reactivate'}</Button>}
-              {r.status === 'active' && <Button size="sm" variant="outline" onClick={() => setRestaurantStatus(r.id, 'suspended')}>Suspend</Button>}
+              {r.status !== 'active' && <Button size="sm" onClick={() => updateStatus(r.id, 'active')}>{r.status === 'pending' ? 'Approve' : 'Reactivate'}</Button>}
+              {r.status === 'active' && <Button size="sm" variant="outline" onClick={() => updateStatus(r.id, 'suspended')}>Suspend</Button>}
             </div>
           ) },
         ]} />

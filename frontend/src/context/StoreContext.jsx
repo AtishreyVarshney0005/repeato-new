@@ -10,7 +10,56 @@ import { uid } from '../lib/format.js';
 
 const KEY = 'repeato-db-v3';
 const SESSION = 'repeato-session-v3';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 const StoreContext = createContext(null);
+
+function mapApiUser(user, restaurantId = null) {
+  return {
+    id: user.id,
+    role: user.role,
+    name: user.name,
+    email: user.email,
+    phone: user.phone || '',
+    status: user.status,
+    wallet: Number(user.wallet || 0),
+    joinedAt: user.created_at ? new Date(user.created_at).getTime() : Date.now(),
+    myRestaurants: [],
+    onboarded: user.role === 'customer' || Boolean(restaurantId),
+    addresses: [],
+    restaurantId,
+    apiManaged: true,
+  };
+}
+
+function mapApiRestaurant(restaurant, ownerId, defaultSettings = {}) {
+  const settings = typeof restaurant.settings === 'string'
+    ? JSON.parse(restaurant.settings)
+    : restaurant.settings || {};
+  return {
+    ...restaurant,
+    rating: Number(restaurant.rating || 0),
+    ratingCount: Number(restaurant.ratingCount ?? restaurant.rating_count ?? 0),
+    emoji: restaurant.emoji || '🍽️',
+    cover: restaurant.cover || 'from-orange-200 via-amber-200 to-yellow-300',
+    costForTwo: Number(restaurant.costForTwo ?? restaurant.cost_for_two ?? 0),
+    eta: restaurant.eta || '30 min',
+    ...((ownerId || restaurant.ownerId || restaurant.owner_id)
+      ? { ownerId: ownerId || restaurant.ownerId || restaurant.owner_id }
+      : {}),
+    joinedAt: restaurant.joinedAt || restaurant.joined_at
+      ? new Date(restaurant.joinedAt || restaurant.joined_at).getTime()
+      : Date.now(),
+    settings: {
+      ...defaultSettings,
+      ...settings,
+      dineIn: { ...defaultSettings.dineIn, ...settings.dineIn },
+      online: { ...defaultSettings.online, ...settings.online },
+      modes: { ...defaultSettings.modes, ...settings.modes },
+      loyalty: { ...defaultSettings.loyalty, ...settings.loyalty },
+    },
+    apiManaged: true,
+  };
+}
 
 function load() {
   try {
@@ -26,17 +75,134 @@ function loadSession() {
   try { return JSON.parse(localStorage.getItem(SESSION)) || {}; } catch { return {}; }
 }
 
-const emptyCart = { restaurantId: null, items: {}, mode: 'dine-in', table: '', addressId: null, note: '' };
+const emptyCart = { restaurantId: null, items: {}, mode: 'takeaway', table: '', addressId: null, note: '' };
 
 export function StoreProvider({ children }) {
   const [db, setDb] = useState(load);
-  const [session, setSession] = useState(() => ({ userId: null, impersonatorId: null, cart: emptyCart, ...loadSession() }));
+  const [session, setSession] = useState(() => {
+    const saved = loadSession();
+    return {
+      userId: null,
+      impersonatorId: null,
+      ...saved,
+      cart: { ...emptyCart, ...saved.cart, mode: 'takeaway', table: '', addressId: null },
+    };
+  });
 
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore quota */ } }, [db]);
   useEffect(() => { try { localStorage.setItem(SESSION, JSON.stringify(session)); } catch { /* ignore */ } }, [session]);
 
   const currentUser = useMemo(() => db.users.find((u) => u.id === session.userId) || null, [db.users, session.userId]);
   const impersonator = useMemo(() => db.users.find((u) => u.id === session.impersonatorId) || null, [db.users, session.impersonatorId]);
+  const defaultRestaurantSettings = db.restaurants[0]?.settings;
+
+  const mergeApiRestaurants = useCallback((records) => {
+    const mapped = records.map((restaurant) => mapApiRestaurant(restaurant, undefined, defaultRestaurantSettings));
+    const incomingIds = new Set(mapped.map((restaurant) => restaurant.id));
+
+    setDb((d) => {
+      const localRestaurants = d.restaurants.filter((restaurant) => (
+        !restaurant.apiManaged && !incomingIds.has(restaurant.id)
+      ));
+      const apiRestaurants = mapped.map((restaurant) => {
+        const existing = d.restaurants.find((entry) => entry.id === restaurant.id);
+        const existingSettings = existing?.settings || {};
+        return {
+          ...existing,
+          ...restaurant,
+          settings: {
+            ...existingSettings,
+            ...restaurant.settings,
+            dineIn: { ...existingSettings.dineIn, ...restaurant.settings.dineIn },
+            online: { ...existingSettings.online, ...restaurant.settings.online },
+            modes: { ...existingSettings.modes, ...restaurant.settings.modes },
+            loyalty: { ...existingSettings.loyalty, ...restaurant.settings.loyalty },
+          },
+        };
+      });
+      const apiOwners = mapped.filter((restaurant) => restaurant.ownerId && restaurant.ownerName);
+      const users = d.users.map((user) => {
+        const restaurant = apiOwners.find((entry) => entry.ownerId === user.id);
+        return restaurant ? {
+          ...user,
+          role: 'restaurant',
+          name: restaurant.ownerName,
+          email: restaurant.ownerEmail || user.email,
+          phone: restaurant.ownerPhone || user.phone || restaurant.phone,
+          restaurantId: restaurant.id,
+          onboarded: true,
+        } : user;
+      });
+      apiOwners.forEach((restaurant) => {
+        if (!users.some((user) => user.id === restaurant.ownerId)) {
+          users.push({
+            id: restaurant.ownerId,
+            role: 'restaurant',
+            name: restaurant.ownerName,
+            email: restaurant.ownerEmail || '',
+            phone: restaurant.ownerPhone || restaurant.phone || '',
+            status: 'active',
+            wallet: 0,
+            joinedAt: restaurant.joinedAt,
+            myRestaurants: [],
+            onboarded: true,
+            addresses: [],
+            restaurantId: restaurant.id,
+          });
+        }
+      });
+      return { ...d, restaurants: [...localRestaurants, ...apiRestaurants], users };
+    });
+
+    return mapped;
+  }, [defaultRestaurantSettings]);
+
+  const refreshActiveRestaurants = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/restaurants`);
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Unable to load current restaurants.' };
+      if (!Array.isArray(result?.restaurants)) return { error: 'The API returned an invalid restaurant list.' };
+      return { restaurants: mergeApiRestaurants(result.restaurants) };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API to load current restaurants.' };
+    }
+  }, [mergeApiRestaurants]);
+
+  const refreshAdminRestaurants = useCallback(async () => {
+    if (!session.apiToken) return { error: 'Admin sign-in is required to load restaurant approvals.' };
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/admin/restaurants`, {
+        headers: { Authorization: `Bearer ${session.apiToken}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Unable to load restaurant approvals.' };
+      if (!Array.isArray(result?.restaurants)) return { error: 'The API returned an invalid restaurant approval list.' };
+      return { restaurants: mergeApiRestaurants(result.restaurants) };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API to load restaurant approvals.' };
+    }
+  }, [mergeApiRestaurants, session.apiToken]);
+
+  const refreshRestaurantMenu = useCallback(async (restaurantId) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/restaurants/${restaurantId}/menu`);
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Unable to load this restaurant menu.' };
+      if (!Array.isArray(result?.menuItems)) return { error: 'The API returned an invalid restaurant menu.' };
+      const menuItems = result.menuItems;
+      setDb((d) => ({
+        ...d,
+        menuItems: [
+          ...d.menuItems.filter((item) => item.restaurantId !== restaurantId),
+          ...menuItems,
+        ],
+      }));
+      return { menuItems };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API to load this restaurant menu.' };
+    }
+  }, []);
 
   const audit = useCallback((action, target, actor) => {
     setDb((d) => {
@@ -47,45 +213,215 @@ export function StoreProvider({ children }) {
 
   // ── Auth ──────────────────────────────────────────────────────────────────
   const startSession = useCallback((user, method) => {
-    setSession((s) => ({ ...s, userId: user.id, impersonatorId: null }));
+    setSession((s) => ({ ...s, userId: user.id, impersonatorId: null, apiToken: null }));
     setDb((d) => ({ ...d, users: d.users.map((u) => (u.id === user.id ? { ...u, lastLoginAt: Date.now() } : u)) }));
     audit(`user.login.${method}`, user.email, user);
   }, [audit]);
 
   const login = useCallback((email, password) => {
     const user = db.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-    if (!user || user.password !== password) return { error: 'Incorrect email or password' };
+    if (user?.role === 'admin') return { error: 'Admin accounts must sign in at /admin.' };
+    if (!user?.password) return { apiRequired: true };
+    if (user.password !== password) return { error: 'Incorrect email or password' };
     if (user.status === 'blocked') return { error: 'This account has been suspended. Contact support.' };
     startSession(user, 'password');
     return { user };
   }, [db.users, startSession]);
+
+  const loginCustomer = useCallback(async (email, password) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Sign in failed.' };
+      if (result?.user?.role !== 'customer' || !result.token) {
+        return { error: 'Please use a customer account.' };
+      }
+
+      const user = mapApiUser(result.user);
+      setDb((d) => ({
+        ...d,
+        users: d.users.some((entry) => entry.id === user.id)
+          ? d.users.map((entry) => (entry.id === user.id ? { ...entry, ...user } : entry))
+          : [...d.users, user],
+      }));
+      setSession((s) => ({ ...s, userId: user.id, impersonatorId: null, apiToken: result.token }));
+      audit('user.login.password', user.email, user);
+      return { user };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API. Check that the backend and database are available.' };
+    }
+  }, [audit]);
+
+  const loginRestaurant = useCallback(async (email, password) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Sign in failed.' };
+      if (result?.user?.role !== 'restaurant' || !result.token) {
+        return { error: 'This account is not a restaurant partner account.' };
+      }
+
+      const profileResponse = await fetch(`${API_BASE_URL}/api/restaurant/profile`, {
+        headers: { Authorization: `Bearer ${result.token}` },
+      });
+      const profileResult = await profileResponse.json().catch(() => null);
+      if (!profileResponse.ok) return { error: profileResult?.error || 'Unable to load your restaurant profile.' };
+      const restaurants = (profileResult?.restaurants || []).map((restaurant) => (
+        mapApiRestaurant(restaurant, result.user.id, defaultRestaurantSettings)
+      ));
+      const restaurantId = restaurants[0]?.id || null;
+      const user = mapApiUser(result.user, restaurantId);
+
+      setDb((d) => ({
+        ...d,
+        users: d.users.some((entry) => entry.id === user.id)
+          ? d.users.map((entry) => (entry.id === user.id ? { ...entry, ...user } : entry))
+          : [...d.users, user],
+        restaurants: [
+          ...d.restaurants.filter((entry) => !restaurants.some((restaurant) => restaurant.id === entry.id)),
+          ...restaurants,
+        ],
+      }));
+      setSession((s) => ({ ...s, userId: user.id, impersonatorId: null, apiToken: result.token }));
+      audit('user.login.password', user.email, user);
+      return { user };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API. Check that the backend and database are available.' };
+    }
+  }, [audit, defaultRestaurantSettings]);
+
+  const signupRestaurant = useCallback(async ({ name, email, phone, password }) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, phone, password, role: 'restaurant' }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Unable to create the restaurant partner account.' };
+      if (result?.user?.role !== 'restaurant' || !result.token) {
+        return { error: 'The server did not create a restaurant partner account.' };
+      }
+
+      const user = mapApiUser(result.user);
+      setDb((d) => ({
+        ...d,
+        users: d.users.some((entry) => entry.id === user.id)
+          ? d.users.map((entry) => (entry.id === user.id ? { ...entry, ...user } : entry))
+          : [...d.users, user],
+      }));
+      setSession((s) => ({ ...s, userId: user.id, impersonatorId: null, apiToken: result.token }));
+      audit('user.signup', user.email, user);
+      return { user };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API. Check that the backend and database are available.' };
+    }
+  }, [audit]);
+
+  const loginAdmin = useCallback(async (email, password) => {
+    let response;
+    try {
+      response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+    } catch {
+      return { error: 'Cannot connect to the Repeato API. Check that the backend is running.' };
+    }
+
+    const result = await response.json().catch(() => null);
+    if (!response.ok) return { error: result?.error || 'Admin sign-in failed.' };
+    if (!result?.user || result.user.role !== 'admin' || !result.token) {
+      return { error: 'This account does not have administrator access.' };
+    }
+
+    const user = {
+      id: result.user.id,
+      role: result.user.role,
+      name: result.user.name,
+      email: result.user.email,
+      phone: result.user.phone || '',
+      status: result.user.status,
+      wallet: Number(result.user.wallet || 0),
+      joinedAt: result.user.created_at ? new Date(result.user.created_at).getTime() : Date.now(),
+      myRestaurants: [],
+      onboarded: true,
+      addresses: [],
+    };
+    setDb((d) => ({
+      ...d,
+      users: d.users.some((entry) => entry.id === user.id)
+        ? d.users.map((entry) => (entry.id === user.id ? { ...entry, ...user } : entry))
+        : [...d.users, user],
+    }));
+    setSession((s) => ({ ...s, userId: user.id, impersonatorId: null, apiToken: result.token }));
+    audit('user.login.password', user.email, user);
+    return { user };
+  }, [audit]);
+
+  const verifyAdminSession = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/me`, {
+        headers: { Authorization: `Bearer ${session.apiToken}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Unable to verify admin access.' };
+      return { user: result?.user };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API. Check that the backend is running.' };
+    }
+  }, [session.apiToken]);
 
   /** OTP sign-in maps a verified demo identity to a local user. */
   const loginWithIdentity = useCallback((identifier, method) => {
     const id = identifier.replace(/\s/g, '').toLowerCase();
     const user = db.users.find((u) => u.email.toLowerCase() === id || u.phone.replace(/\s/g, '') === id || u.id === identifier);
     if (!user) return { error: 'No account found. Create one in a few seconds.' };
+    if (user.role === 'admin') return { error: 'Admin accounts must sign in at /admin.' };
+    if (user.role === 'restaurant' && !user.password) return { error: 'Restaurant partners must sign in with email and password.' };
     if (user.status === 'blocked') return { error: 'This account has been suspended.' };
     startSession(user, method);
     return { user };
   }, [db.users, startSession]);
 
-  const signup = useCallback(({ name, email, phone, password, role = 'customer' }) => {
-    if (db.users.some((u) => u.email.toLowerCase() === email.toLowerCase())) return { error: 'An account with this email already exists' };
-    const user = {
-      id: uid('u'), role, name, email, phone, password, status: 'active', joinedAt: Date.now(), wallet: role === 'customer' ? db.platform.welcomeWallet : 0,
-      myRestaurants: [], onboarded: role !== 'customer', addresses: [], passkey: false, restaurantId: null,
-    };
-    setDb((d) => ({
-      ...d, users: [...d.users, user],
-      notifications: role === 'customer' ? [{ id: uid('n'), userId: user.id, title: `Welcome to Repeato! ₹${d.platform.welcomeWallet} added to your wallet 🎉`, body: 'Use code WELCOME50 for ₹50 off your first order.', at: Date.now(), read: false }, ...d.notifications] : d.notifications,
-    }));
-    setSession((s) => ({ ...s, userId: user.id, impersonatorId: null }));
-    audit('user.signup', email, user);
-    return { user };
-  }, [db.users, db.platform.welcomeWallet, audit]);
+  const signup = useCallback(async ({ name, email, phone, password }) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, phone, password, role: 'customer' }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Unable to create your account.' };
+      if (result?.user?.role !== 'customer' || !result.token) {
+        return { error: 'The server did not create a customer account.' };
+      }
 
-  const logout = useCallback(() => setSession({ userId: null, impersonatorId: null, cart: emptyCart }), []);
+      const user = mapApiUser(result.user);
+      setDb((d) => ({
+        ...d,
+        users: d.users.some((entry) => entry.id === user.id)
+          ? d.users.map((entry) => (entry.id === user.id ? { ...entry, ...user } : entry))
+          : [...d.users, user],
+      }));
+      setSession((s) => ({ ...s, userId: user.id, impersonatorId: null, apiToken: result.token }));
+      audit('user.signup', user.email, user);
+      return { user };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API. Check that the backend and database are available.' };
+    }
+  }, [audit]);
+
+  const logout = useCallback(() => setSession({ userId: null, impersonatorId: null, apiToken: null, cart: emptyCart }), []);
 
   // Admin "view as" – lets admins walk through every page as any user
   const impersonate = useCallback((userId) => {
@@ -115,18 +451,18 @@ export function StoreProvider({ children }) {
       return { ...s, cart: { ...c, restaurantId: Object.keys(items).length ? item.restaurantId : null, items } };
     });
   }, []);
-  const clearCart = useCallback(() => setSession((s) => ({ ...s, cart: { ...emptyCart, mode: s.cart?.mode || 'dine-in' } })), []);
+  const clearCart = useCallback(() => setSession((s) => ({ ...s, cart: { ...emptyCart } })), []);
 
   // ── Orders ────────────────────────────────────────────────────────────────
-  const placeOrder = useCallback(({ restaurantId, lines, mode, table, address, couponId, coinsToUse, walletToUse, paymentMethod, note }) => {
+  const placeOrder = useCallback(({ restaurantId, lines, couponId, coinsToUse, walletToUse, note }) => {
     const user = currentUser;
     const restaurant = db.restaurants.find((r) => r.id === restaurantId);
     const key = `${user.id}:${restaurantId}`;
     const L = db.loyalty[key] || { userId: user.id, restaurantId, coins: 0, visits: 0, stamps: 0, lifetimeSpend: 0, lastVisit: 0 };
     const coupon = db.coupons.find((c) => c.id === couponId) || null;
-    const bill = computeBill(lines, restaurant, db.platform, { mode, coupon, coinsToUse, walletToUse, coinBalance: L.coins, walletBalance: user.wallet, userId: user.id });
+    const bill = computeBill(lines, restaurant, db.platform, { mode: 'takeaway', coupon, coinsToUse, walletToUse, coinBalance: L.coins, walletBalance: user.wallet, userId: user.id });
     const activeCampaigns = db.campaigns.filter((c) => c.restaurantId === restaurantId && c.status === 'active');
-    const rewards = computeRewards({ bill, restaurant, platform: db.platform, loyaltyEntry: L, paymentMethod, activeCampaigns });
+    const rewards = computeRewards({ bill, restaurant, platform: db.platform, loyaltyEntry: L, paymentMethod: 'cash', activeCampaigns });
 
     let rewardCoupon = null;
     if (rewards.stampCardCompleted) {
@@ -139,13 +475,13 @@ export function StoreProvider({ children }) {
     const order = {
       id: `RP${1000 + db.orders.length + 1 + Math.floor(Math.random() * 90)}`, userId: user.id, restaurantId,
       items: bill.priced.map((p) => ({ itemId: p.item.id, name: p.item.name, emoji: p.item.emoji, qty: p.qty, price: p.price, veg: p.item.veg })),
-      mode, table: mode === 'dine-in' ? table : null, address: mode === 'delivery' ? address : null, note,
+      mode: 'takeaway', table: null, address: null, note,
       bill: {
         itemTotal: bill.itemTotal, couponDiscount: bill.couponDiscount, couponCode: bill.couponDiscount ? coupon.code : null, serviceCharge: bill.serviceCharge,
         packaging: bill.packaging, delivery: bill.delivery, gst: bill.gst, gstRate: bill.gstRate, platformFee: bill.platformFee,
         coinsRedeemed: bill.coinsUsed, walletUsed: bill.walletUsed, total: bill.total, payable: bill.payable,
       },
-      payment: { method: paymentMethod, status: paymentMethod === 'cash' ? 'pending' : 'paid', txnId: paymentMethod === 'cash' ? null : `TXN${Date.now().toString().slice(-8)}` },
+      payment: { method: 'cash', status: bill.payable > 0 ? 'pending' : 'paid', txnId: null },
       status: 'placed', createdAt: Date.now(),
       rewards: { coins: rewards.coins + rewards.scratchBonus, baseCoins: rewards.coins, scratchBonus: rewards.scratchBonus, cashback: rewards.cashback, coupon: rewardCoupon?.code || null, stamp: true, multiplier: rewards.multiplier, doubleCoins: rewards.doubleCoins, stampsAfter: rewards.stampsAfter, stampTarget: rewards.stampTarget, stampCardCompleted: rewards.stampCardCompleted, stampReward: rewards.stampReward, tierName: rewards.tierName },
     };
@@ -184,8 +520,41 @@ export function StoreProvider({ children }) {
     audit(label, db.restaurants.find((r) => r.id === id)?.name);
   }, [audit, db.restaurants]);
 
+  const updateRestaurantRemote = useCallback(async (id, patch, label = 'restaurant.update') => {
+    const restaurant = db.restaurants.find((entry) => entry.id === id);
+    if (!restaurant) return { error: 'Restaurant not found.' };
+    if (!restaurant.apiManaged) {
+      updateRestaurant(id, patch, label);
+      return { ok: true };
+    }
+    if (currentUser?.role !== 'restaurant' || !session.apiToken) {
+      return { error: 'Restaurant owner sign-in is required to save this profile.' };
+    }
+
+    const { settings, ...fields } = patch;
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/restaurants/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.apiToken}`,
+        },
+        body: JSON.stringify({
+          ...fields,
+          ...(settings ? { settings: { ...restaurant.settings, ...settings } } : {}),
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Unable to save the restaurant profile.' };
+      updateRestaurant(id, patch, label);
+      return { ok: true };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API to save the restaurant profile.' };
+    }
+  }, [currentUser?.role, db.restaurants, session.apiToken, updateRestaurant]);
+
   const createRestaurant = useCallback((data) => {
-    const id = uid('r');
+    const id = data.id || uid('r');
     const base = db.restaurants[0].settings;
     const restaurant = {
       id, status: 'pending', rating: 0, ratingCount: 0, emoji: data.type === 'Cafe' ? '☕' : '🍽️', cover: 'from-orange-200 via-amber-200 to-yellow-300',
@@ -197,7 +566,49 @@ export function StoreProvider({ children }) {
     return restaurant;
   }, [db.restaurants, currentUser, audit]);
 
-  const setRestaurantStatus = useCallback((id, status) => updateRestaurant(id, { status }, `restaurant.${status}`), [updateRestaurant]);
+  const createRestaurantRemote = useCallback(async (data) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/restaurants`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.apiToken}` },
+        body: JSON.stringify(data),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) return { error: result?.error || 'Unable to submit the restaurant profile.' };
+      if (!result?.restaurant?.id) return { error: 'The server did not return a restaurant profile.' };
+      return { restaurant: result.restaurant };
+    } catch {
+      return { error: 'Cannot connect to the Repeato API. Check that the backend and database are available.' };
+    }
+  }, [session.apiToken]);
+
+  const setRestaurantStatus = useCallback(async (id, status) => {
+    const restaurant = db.restaurants.find((entry) => entry.id === id);
+    if (!restaurant) return { error: 'Restaurant not found.' };
+
+    if (restaurant.apiManaged) {
+      if (currentUser?.role !== 'admin' || !session.apiToken) {
+        return { error: 'An authenticated admin session is required to change this restaurant status.' };
+      }
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/admin/restaurants/${id}/status`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.apiToken}`,
+          },
+          body: JSON.stringify({ status }),
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok) return { error: result?.error || 'Unable to update restaurant status.' };
+      } catch {
+        return { error: 'Cannot connect to the Repeato API to update restaurant status.' };
+      }
+    }
+
+    updateRestaurant(id, { status }, `restaurant.${status}`);
+    return { ok: true };
+  }, [currentUser?.role, db.restaurants, session.apiToken, updateRestaurant]);
 
   const upsertMenuItem = useCallback((item) => {
     setDb((d) => {
@@ -229,10 +640,11 @@ export function StoreProvider({ children }) {
 
   const value = {
     db, currentUser, impersonator, cart, audit,
-    login, loginWithIdentity, signup, logout, impersonate, stopImpersonating,
+    login, loginCustomer, loginRestaurant, signupRestaurant, signup, loginAdmin, verifyAdminSession, apiToken: session.apiToken, loginWithIdentity, logout, impersonate, stopImpersonating,
+    refreshActiveRestaurants, refreshAdminRestaurants, refreshRestaurantMenu,
     updateUser, setUserStatus, setCart, addToCart, clearCart,
     placeOrder, updateOrderStatus, rateOrder,
-    updateRestaurant, createRestaurant, setRestaurantStatus, upsertMenuItem, deleteMenuItem,
+    updateRestaurant, updateRestaurantRemote, createRestaurant, createRestaurantRemote, setRestaurantStatus, upsertMenuItem, deleteMenuItem,
     createCampaign, updateCampaign, setCouponActive, updatePlatform, markNotificationsRead, resetDemo,
   };
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

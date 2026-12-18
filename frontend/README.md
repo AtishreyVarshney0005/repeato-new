@@ -6,7 +6,7 @@ Responsive front-end prototype (mobile + web) with dummy data, covering the full
 
 ## Node.js + MySQL backend
 
-A separate Express API and MySQL schema are available in `../backend` and `../database/schema.sql`. The frontend still uses its local demo store; it is not connected to the API yet. See [backend setup](../backend/README.md) for database configuration and implemented routes.
+A separate Express API and MySQL schema are available in `../backend` and `../database/schema.sql`. Customer email/password signup and sign-in, active restaurant discovery, restaurant-owner registration/sign-in/profile creation, and admin restaurant approval use the API. Seeded demo accounts and other demo data still use the local store. Admin sign-in is also authenticated by the API. See [backend setup](../backend/README.md) for database configuration and implemented routes.
 
 ## Quick start
 
@@ -25,14 +25,13 @@ Node 18+ required. Demo app data lives in the browser (localStorage). Use **Prof
 |---|---|---|
 | Customer | brunda@repeato.app | 90000 00001 |
 | Restaurant owner | owner@brewhouse.in | 98450 11223 |
-| Admin | admin@repeato.app | — |
 
-The login page also has one-tap demo buttons and a simulated **passkey** (Face ID / fingerprint) sign-in.
+The user login page has one-tap customer and restaurant demo buttons. Admins sign in separately at `/admin` using an account provisioned by the backend; see the [backend setup](../backend/README.md).
 
 ## Tech stack
 
 - React 18 + Vite 5
-- React Router 6 (HashRouter, so it runs on any static host)
+- React Router 6 (BrowserRouter; the host must serve the app entry point for `/admin`)
 - Tailwind CSS 3 with brand tokens (`#FF7A00`, `#0F0F0F`, `#6B7280`, `#F5F5F5`)
 - Recharts for charts, lucide-react for icons
 - One context store (`StoreContext`) that stands in for the backend
@@ -40,13 +39,13 @@ The login page also has one-tap demo buttons and a simulated **passkey** (Face I
 ## End-to-end flows
 
 ### Customer
-1. **Sign up** with email or mobile, then verify by OTP. New customers get ₹100 wallet credit and the code `WELCOME50`.
-2. **Sign in** with a passkey, email + password, or mobile OTP.
-3. **Select cafes** they've visited (onboarding), or **scan a table QR**. Scanning opens the dine-in menu with the table already filled in.
-4. **Menu**: switch between Dine-in, Delivery and Takeaway. Online prices include the restaurant's markup. Filters: veg, category, search.
-5. **Cart & checkout**: pick a table or address, add cooking notes, apply a coupon, use restaurant coins (capped at a max %), use the wallet, and see the full bill (service charge, packaging, delivery, platform fee, GST split into CGST/SGST).
-6. **Payment**: UPI apps or UPI ID, card, net banking, or cash on delivery / pay at counter. If coins and wallet cover the whole bill, the customer just places the order.
-7. **Success screen**: coins earned (with tier multiplier and double-coin campaigns), a scratch card, cashback, stamp-card progress, and a coupon unlocked when the stamp card is full.
+1. **Sign up** with email and password. The displayed `123456` phone code is demo-only; SMS delivery is not configured. New customers get their welcome credit from the backend.
+2. **Sign in** with email + password. Mobile OTP and passkey sign-in are demo-only and are not connected to a delivery/authentication provider.
+3. **Select cafes** they've visited (onboarding).
+4. **Menu**: takeaway only. Prices include the restaurant's takeaway markup. Filters: veg, category, search.
+5. **Cart & checkout**: add cooking notes, apply a coupon, use restaurant coins (capped at a max %) and wallet credit, and see the full bill (packaging, platform fee, GST split into CGST/SGST).
+6. **Payment**: cash on pickup only. If coins and wallet cover the whole bill, the customer just places the order.
+7. **Success screen**: coins earned (with tier multiplier and double-coin campaigns), a scratch card, stamp-card progress, and a coupon unlocked when the stamp card is full.
 8. **Orders**: live status timeline, cancel while still "placed", rate, reorder, print invoice.
 9. **Rewards**: loyalty card per restaurant, coupons, wallet history, and how tiers work.
 
@@ -54,8 +53,9 @@ The login page also has one-tap demo buttons and a simulated **passkey** (Face I
 - **Onboarding** in 3 steps (details → GSTIN / FSSAI → charges). The restaurant then waits for admin approval.
 - **Dashboard**: revenue, orders, repeat-customer rate, coins issued vs redeemed, revenue trend, orders by channel, top items.
 - **Live order board**: New → In kitchen → Ready/Out, with accept / reject / next step and "cash collected".
-- **Menu**: add, edit and delete items, mark sold out, set bestsellers. Online price is shown next to each item.
-- **Charges & GST**: GST rate, GSTIN, FSSAI, dine-in service charge, number of tables, online markup, packaging fee, delivery fee, free-delivery threshold, minimum order, loyalty rules. A **live bill preview** shows how the bill changes.
+- **Menu**: add, edit and delete items, mark sold out, set bestsellers. Takeaway price is shown next to each item.
+- **Restaurant profile**: upload a compressed restaurant cover photo that appears in customer discovery and the restaurant menu.
+- **Charges & GST**: GST rate, GSTIN, FSSAI, takeaway markup, packaging fee, minimum order and loyalty rules. A **live bill preview** shows how the bill changes.
 - **Campaigns**: a 4-step wizard (details → reward → audience → review), pause / resume, and turning coupons on or off.
 - **Customers**: segments (new / regular / lapsed), tier, spend, CSV export (emails masked).
 - **Profile** and table QR codes.
@@ -89,23 +89,21 @@ src/
 ## Billing rules (`lib/pricing.js`)
 
 ```
-unit price      = dine-in price, or round(price × (1 + markup%)) for online
+unit price      = round(base price × (1 + takeaway markup%))
 item total      = Σ qty × unit price
 coupon          = validated (active, expiry, scope, owner, single use, min order, max discount)
-service charge  = (item total − coupon) × service%          [dine-in only]
-packaging       = flat fee                                   [online only]
-delivery        = fee unless (item total − coupon) ≥ free threshold
-GST             = (item total − coupon + service + packaging) × GST%  → split into CGST/SGST
-platform fee    = flat                                       [online only]
+packaging       = flat fee
+GST             = (item total − coupon + packaging) × GST%   → split into CGST/SGST
+platform fee    = flat
 total           = sum of the above
 coins           = min(requested, balance, total × maxRedeem% / coinValue)
 wallet          = min(balance, total − coins)
 payable         = total − coins − wallet
 ```
 
-Rewards: `floor((item total − coupon)/100) × coinsPer100 × tier multiplier × (2 if double-coins)`, plus a scratch-card bonus. Every order adds a stamp; a full card creates a personal coupon. Prepaid online orders get wallet cashback (% with a cap).
+Rewards: `floor((item total − coupon)/100) × coinsPer100 × tier multiplier × (2 if double-coins)`, plus a scratch-card bonus. Every order adds a stamp; a full card creates a personal coupon.
 
-> The tax treatment is simplified for the prototype. Confirm GST on service charge, delivery and platform fees with finance before go-live.
+> The tax treatment is simplified for the prototype. Confirm GST on packaging and platform fees with finance before go-live.
 
 ## API contract (suggested backend endpoints)
 

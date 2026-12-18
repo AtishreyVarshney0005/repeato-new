@@ -4,31 +4,12 @@ import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, Field, Input, Modal, PageHeader, Select, Toggle, VegMark, cx } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import { inr } from '../../lib/format.js';
+import { optimizeImage } from '../../lib/image.js';
 import { unitPrice } from '../../lib/pricing.js';
 import { useMyRestaurant } from './useMyRestaurant.js';
 
 const EMOJIS = ['☕', '🧊', '🥛', '🍵', '🫖', '🍋', '🥤', '🍊', '🥑', '🥪', '🥐', '🍫', '🧁', '🍰', '🍕', '🍝', '🍛', '🍗', '🥘', '🫓', '🥞', '🍚', '🥗', '🍔', '🍟', '🍩', '🍮', '🍯'];
 const blank = (rid) => ({ restaurantId: rid, name: '', category: '', price: '', emoji: '☕', image: '', desc: '', veg: true, available: true, bestseller: false });
-
-async function optimizeFoodImage(file) {
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = objectUrl;
-    await image.decode();
-
-    const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Could not process image');
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.78);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
 
 export default function RMenu() {
   const { upsertMenuItem, deleteMenuItem } = useStore();
@@ -56,7 +37,7 @@ export default function RMenu() {
     if (!file.type.startsWith('image/')) return toast('Choose an image file', 'error');
     if (file.size > 10 * 1024 * 1024) return toast('Image must be 10 MB or smaller', 'error');
     try {
-      const image = await optimizeFoodImage(file);
+      const image = await optimizeImage(file);
       setEdit((current) => current ? { ...current, image } : current);
     } catch {
       toast('Could not load this image. Try another file.', 'error');
@@ -72,7 +53,7 @@ export default function RMenu() {
           {['All', ...categories].map((c) => <button key={c} onClick={() => setCat(c)} className={cx('shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold', cat === c ? 'bg-ink text-white' : 'bg-white border text-gray-600')}>{c}</button>)}
         </div>
       </div>
-      <p className="mb-3 text-xs text-muted">Online prices are calculated automatically with your {r.settings.online.priceMarkupPct}% online markup (change in Charges & GST).</p>
+      <p className="mb-3 text-xs text-muted">Takeaway prices are calculated automatically with your {r.settings.online.priceMarkupPct}% markup (change in Charges & GST).</p>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {shown.map((m) => (
@@ -83,7 +64,7 @@ export default function RMenu() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5"><VegMark veg={m.veg} /><span className="truncate font-semibold">{m.name}</span>{m.bestseller && <Flame size={14} className="text-brand-500" />}</div>
               <div className="text-xs text-muted">{m.category}</div>
-              <div className="mt-1 text-sm"><b>{inr(m.price)}</b> <span className="text-xs text-muted">dine-in · {inr(unitPrice(m, r, 'delivery'))} online</span></div>
+              <div className="mt-1 text-sm"><b>{inr(m.price)}</b> <span className="text-xs text-muted">base · {inr(unitPrice(m, r, 'takeaway'))} takeaway</span></div>
               <div className="mt-2 flex items-center justify-between">
                 <label className="flex items-center gap-2 text-xs font-semibold"><Toggle checked={m.available} onChange={(v) => { upsertMenuItem({ ...m, available: v }); toast(v ? `${m.name} is back in stock` : `${m.name} marked sold out`, 'info'); }} label="Available" />{m.available ? 'In stock' : 'Sold out'}</label>
                 <div className="flex gap-1">
@@ -105,7 +86,7 @@ export default function RMenu() {
               <Input list="cats" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} placeholder="Coffee, Soft Drinks…" />
               <datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist>
             </Field>
-            <Field label="Dine-in price (₹) *" hint={Number(edit.price) > 0 ? `Online price: ${inr(Math.round(Number(edit.price) * (1 + r.settings.online.priceMarkupPct / 100)))}` : 'Base price before GST'}>
+            <Field label="Base menu price (₹) *" hint={Number(edit.price) > 0 ? `Takeaway price: ${inr(Math.round(Number(edit.price) * (1 + r.settings.online.priceMarkupPct / 100)))}` : 'Base price before GST'}>
               <Input type="number" min="1" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} />
             </Field>
             <Field label="Food type"><Select value={edit.veg ? 'veg' : 'nonveg'} onChange={(e) => setEdit({ ...edit, veg: e.target.value === 'veg' })}><option value="veg">Veg</option><option value="nonveg">Non-veg</option></Select></Field>
