@@ -1,16 +1,13 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Save, RotateCcw, Crown, AlertTriangle } from 'lucide-react';
+import { Save, Crown } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
-import { Button, Card, Field, Input, Modal, PageHeader } from '../../components/ui/index.jsx';
+import { Button, Card, Field, Input, PageHeader } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 
 export default function ASettings() {
-  const { db, updatePlatform, resetDemo } = useStore();
-  const nav = useNavigate();
+  const { db, updatePlatform } = useStore();
   const toast = useToast();
   const [p, setP] = useState(() => structuredClone(db.platform));
-  const [confirm, setConfirm] = useState(false);
   const num = (k, props) => <Input type="number" min="0" step="any" value={p[k]} onChange={(e) => setP({ ...p, [k]: Number(e.target.value) })} {...props} />;
   const save = () => {
     if (p.commissionPct > 30) return toast('Commission above 30% is not allowed', 'error');
@@ -50,16 +47,7 @@ export default function ASettings() {
             ))}
           </div>
         </Card>
-        <Card className="border-red-200 p-5">
-          <h2 className="flex items-center gap-2 font-bold text-red-700"><AlertTriangle size={18} /> Danger zone</h2>
-          <p className="mt-1 text-sm text-muted">Reset all demo data (users, orders, restaurants) back to the original seed. Only affects this browser.</p>
-          <Button variant="danger" className="mt-3" icon={RotateCcw} onClick={() => setConfirm(true)}>Reset demo data</Button>
-        </Card>
       </div>
-      <Modal open={confirm} onClose={() => setConfirm(false)} title="Reset all demo data?" size="sm"
-        footer={<><Button variant="outline" onClick={() => setConfirm(false)}>Cancel</Button><Button variant="danger" onClick={() => { resetDemo(); nav('/'); }}>Reset</Button></>}>
-        <p className="text-sm text-muted">Everything you created in this demo (orders, menu edits, campaigns) will be erased and you&apos;ll be logged out. In production this action would not exist.</p>
-      </Modal>
     </div>
   );
 }

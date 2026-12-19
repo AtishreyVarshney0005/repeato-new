@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { Check, Coins, Wallet, Gift, Sparkles, Crown } from 'lucide-react';
+import { Check, Coins, Wallet, Sparkles } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card } from '../../components/ui/index.jsx';
 import { StampDots } from '../../components/RestaurantBits.jsx';
@@ -20,11 +19,12 @@ function Confetti() {
 export default function OrderSuccess() {
   const { id } = useParams();
   const { db } = useStore();
-  const [scratched, setScratched] = useState(false);
   const o = db.orders.find((x) => x.id === id);
   if (!o) return <Navigate to="/app/orders" replace />;
-  const r = db.restaurants.find((x) => x.id === o.restaurantId);
-  const rw = o.rewards;
+  const r = db.restaurants.find((x) => x.id === o.restaurantId) || { name: o.restaurantName || 'Restaurant', emoji: '🍽️', address: '', settings: { gstin: '', fssai: '', loyalty: { stampTarget: 0, stampReward: 'Loyalty reward' } } };
+  const rw = o.rewards || {};
+  const loyalty = db.loyalty[`${o.userId}:${o.restaurantId}`];
+  const stampTarget = r.settings.loyalty.stampTarget;
 
   return (
     <div className="relative mx-auto max-w-lg">
@@ -42,16 +42,15 @@ export default function OrderSuccess() {
 
       <Card className="mt-6 overflow-hidden">
         <div className="bg-gradient-to-r from-brand-500 to-brand-600 p-4 text-white">
-          <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles size={16} /> Rewards you just earned</div>
+          <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles size={16} /> {o.status === 'completed' ? 'Rewards earned' : 'Rewards progress'}</div>
         </div>
         <div className="space-y-3 p-4">
-          <div className="flex items-center gap-3">
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand-50 text-brand-500"><Coins size={22} /></span>
-            <div className="flex-1">
-              <div className="font-bold">+{rw.baseCoins} coins at {r.name}</div>
-              <div className="text-xs text-muted">{rw.multiplier > 1 && <><Crown size={11} className="inline -mt-0.5" /> {rw.tierName} {rw.multiplier}× bonus · </>}{rw.doubleCoins && 'Double-coin campaign · '}Use them on your next visit</div>
+          {o.status === 'completed' ? (
+            <div className="flex items-center gap-3">
+              <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand-50 text-brand-500"><Coins size={22} /></span>
+              <div className="font-bold">+{Number(rw.coins || 0)} coins at {r.name}</div>
             </div>
-          </div>
+          ) : <p className="text-sm text-muted">Coins and stamps will update after the restaurant completes your order.</p>}
 
           {rw.cashback > 0 && (
             <div className="flex items-center gap-3">
@@ -60,32 +59,16 @@ export default function OrderSuccess() {
             </div>
           )}
 
-          {rw.scratchBonus != null && (
-            <button onClick={() => setScratched(true)} className="relative flex h-24 w-full items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-brand-300 bg-brand-50">
-              {scratched ? (
-                <div style={{ animation: 'pop .4s ease' }} className="text-center">
-                  {rw.scratchBonus > 0 ? <><div className="text-2xl font-extrabold text-brand-600">+{rw.scratchBonus} coins</div><div className="text-xs text-muted">Bonus added to your balance</div></> : <><div className="font-bold">Better luck next time!</div><div className="text-xs text-muted">Every order gets a new scratch card</div></>}
-                </div>
-              ) : (
-                <div className="absolute inset-0 grid place-items-center bg-[repeating-linear-gradient(45deg,#FF9A40,#FF9A40_10px,#FF7A00_10px,#FF7A00_20px)] text-white">
-                  <span className="rounded-full bg-black/30 px-4 py-1.5 text-sm font-bold">🎟️ Tap to scratch</span>
-                </div>
-              )}
-            </button>
-          )}
-
-          <div className="rounded-2xl bg-canvas p-3">
+          {stampTarget > 0 && (
+            <div className="rounded-2xl bg-canvas p-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-bold">Stamp card</span>
-              <span className="text-xs text-muted">{rw.stampCardCompleted ? 'Completed!' : `${rw.stampsAfter}/${rw.stampTarget}`}</span>
+              <span className="text-xs text-muted">{loyalty?.stamps || 0}/{stampTarget}</span>
             </div>
-            <div className="mt-2"><StampDots stamps={rw.stampCardCompleted ? rw.stampTarget : rw.stampsAfter} target={rw.stampTarget} /></div>
-            {rw.stampCardCompleted ? (
-              <div className="mt-3 flex items-center gap-2 rounded-xl bg-ink p-3 text-sm text-white"><Gift size={18} className="text-brand-400" /> Unlocked <b>{rw.stampReward}</b> – code <code className="font-bold text-brand-400">{rw.coupon}</code></div>
-            ) : (
-              <p className="mt-2 text-xs text-muted">{rw.stampTarget - rw.stampsAfter} more visit{rw.stampTarget - rw.stampsAfter > 1 ? 's' : ''} to unlock <b>{rw.stampReward}</b> 🎁</p>
-            )}
-          </div>
+            <div className="mt-2"><StampDots stamps={loyalty?.stamps || 0} target={stampTarget} /></div>
+            <p className="mt-2 text-xs text-muted">Current stamp progress toward {r.settings.loyalty.stampReward}.</p>
+            </div>
+          )}
         </div>
       </Card>
 

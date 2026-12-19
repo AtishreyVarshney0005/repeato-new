@@ -9,6 +9,7 @@ import lettuceImage from '../../assets/ingredient-lettuce.webp';
 import carrotImage from '../../assets/ingredient-carrot.webp';
 import potatoImage from '../../assets/ingredient-potato.webp';
 import broccoliImage from '../../assets/ingredient-broccoli.webp';
+import footerVideo from '../../assets/footer video.webm';
 import './footer.css';
 
 const copyrightYear = new Date().getFullYear();
@@ -42,8 +43,8 @@ function LinkedInMark() {
 }
 
 export default function Footer() {
-  const { currentUser } = useStore();
-  const cta = currentUser ? HOME_FOR[currentUser.role] : '/signup';
+  const { currentUser, authStatus } = useStore();
+  const cta = currentUser ? HOME_FOR[currentUser.role] : authStatus === 'checking' ? '/app' : '/signup';
   const footerSections = [
     {
       title: 'Quick Links',
@@ -56,7 +57,7 @@ export default function Footer() {
       title: 'For Customers',
       links: [
         { name: 'Login', path: '/login' },
-        { name: currentUser ? 'Open app' : 'Get Started', path: cta },
+        { name: currentUser || authStatus === 'checking' ? 'Open app' : 'Get Started', path: cta },
       ],
     },
     {
@@ -76,6 +77,23 @@ export default function Footer() {
             <img src={vegetable.image} alt="" draggable="false" decoding="async" />
           </span>
         ))}
+      </div>
+      <div className="footer-video-accent" aria-hidden="true" />
+      <div className="footer-video-wrap">
+        <video
+          className="footer-video"
+          src={footerVideo}
+          autoPlay
+          muted
+          loop
+          playsInline
+          disablePictureInPicture
+          controlsList="nopic"
+          preload="metadata"
+          aria-label="Repeato footer video"
+        >
+          Your browser does not support the video tag.
+        </video>
       </div>
       <div className="footer-container">
         <div className="footer-brand">

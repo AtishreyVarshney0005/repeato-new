@@ -11,7 +11,7 @@ export function Logo({ dark = false, size = 'md', className = '' }) {
   return (
     <div className={cx('flex items-center gap-2 font-extrabold tracking-tight', className)}>
       <img src={logoImage} alt="" className={cx(s, 'shrink-0 object-contain')} />
-      <span className={cx(size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-base' : 'text-xl', dark ? 'text-white' : 'text-ink')}>Repeato</span>
+      <span className={cx(size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-base' : 'text-xl', 'font-logo font-bold', dark ? 'text-white' : 'text-ink')}>Repeato</span>
     </div>
   );
 }

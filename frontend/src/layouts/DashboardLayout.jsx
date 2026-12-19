@@ -68,7 +68,7 @@ export default function DashboardLayout({ area }) {
           </NavLink>
         ))}
       </nav>
-      <button onClick={() => { logout(); navigate('/'); }} className="m-3 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm hover:bg-white/5 hover:text-white"><LogOut size={18} /> Log out</button>
+      <button onClick={() => { logout(); navigate('/login'); }} className="m-3 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm hover:bg-white/5 hover:text-white"><LogOut size={18} /> Log out</button>
     </aside>
   );
 

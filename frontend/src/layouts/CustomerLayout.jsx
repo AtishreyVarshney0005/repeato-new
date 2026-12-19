@@ -58,7 +58,7 @@ export default function CustomerLayout() {
               {menu && (
                 <div className="absolute right-0 mt-2 w-48 card p-1.5" onMouseLeave={() => setMenu(false)}>
                   <Link to="/app/profile" onClick={() => setMenu(false)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-gray-50"><User size={16} /> Profile</Link>
-                  <button onClick={() => { logout(); navigate('/'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50"><LogOut size={16} /> Log out</button>
+                  <button onClick={() => { logout(); navigate('/login'); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50"><LogOut size={16} /> Log out</button>
                 </div>
               )}
             </div>

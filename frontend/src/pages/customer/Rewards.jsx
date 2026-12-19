@@ -84,11 +84,6 @@ export default function Rewards() {
 
       {tab === 'wallet' && (
         <Card className="divide-y">
-          <div className="flex items-center gap-3 p-4">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-50 text-emerald-600"><ArrowDownLeft size={16} /></span>
-            <div className="flex-1 text-sm"><b>Welcome credit</b><div className="text-xs text-muted">{date(currentUser.joinedAt)}</div></div>
-            <span className="text-sm font-bold text-emerald-600">+{inr(db.platform.welcomeWallet)}</span>
-          </div>
           {walletTx.map((o) => (
             <div key={o.id} className="space-y-2 p-4">
               {o.rewards?.cashback > 0 && (
@@ -107,6 +102,7 @@ export default function Rewards() {
               )}
             </div>
           ))}
+          {!walletTx.length && <p className="p-4 text-sm text-muted">No wallet activity yet.</p>}
         </Card>
       )}
 

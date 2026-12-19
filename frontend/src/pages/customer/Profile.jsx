@@ -1,25 +1,32 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { User, Mail, Phone, MapPin, LogOut, Plus, Trash2, Store, RotateCcw, Bell, ChevronRight } from 'lucide-react';
+import { User, Mail, Phone, MapPin, LogOut, Plus, Trash2, Store, Bell, ChevronRight } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Avatar, Button, Card, Field, Input, Modal, Toggle } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
-import { date, uid } from '../../lib/format.js';
+import { date } from '../../lib/format.js';
 
 export default function Profile() {
-  const { currentUser, updateUser, logout, resetDemo, db } = useStore();
+  const { currentUser, updateUser, updateProfile, saveAddress, deleteAddress, logout, db } = useStore();
   const nav = useNavigate();
   const toast = useToast();
   const [form, setForm] = useState({ name: currentUser.name, email: currentUser.email, phone: currentUser.phone });
   const [addr, setAddr] = useState(null);
   const mine = db.restaurants.filter((r) => currentUser.myRestaurants?.includes(r.id));
 
-  const save = (e) => { e.preventDefault(); updateUser(currentUser.id, form); toast('Profile updated'); };
-  const saveAddr = () => {
+  const save = async (e) => {
+    e.preventDefault();
+    const result = await updateProfile(form);
+    if (result.error) return toast(result.error, 'error');
+    setForm({ name: result.user.name, email: result.user.email, phone: result.user.phone });
+    toast('Profile updated');
+  };
+  const saveAddr = async () => {
     if (!addr.label || !addr.line) return;
-    const list = currentUser.addresses || [];
-    updateUser(currentUser.id, { addresses: addr.id ? list.map((a) => (a.id === addr.id ? addr : a)) : [...list, { ...addr, id: uid('a') }] });
-    setAddr(null); toast('Address saved');
+    const result = await saveAddress(addr);
+    if (result.error) return toast(result.error, 'error');
+    setAddr(null);
+    toast('Address saved');
   };
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -37,7 +44,7 @@ export default function Profile() {
         <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
           <Field label="Full name"><Input icon={User} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
           <Field label="Mobile"><Input icon={Phone} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
-          <Field label="Email" className="sm:col-span-2"><Input icon={Mail} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+          <Field label="Email" className="sm:col-span-2"><Input icon={Mail} type="email" value={form.email} readOnly /></Field>
           <div className="sm:col-span-2"><Button type="submit">Save changes</Button></div>
         </form>
       </Card>
@@ -49,7 +56,7 @@ export default function Profile() {
             <div key={a.id} className="flex items-start gap-3 rounded-xl bg-canvas p-3 text-sm">
               <MapPin size={16} className="mt-0.5 text-brand-500" />
               <button className="flex-1 text-left" onClick={() => setAddr(a)}><b>{a.label}</b><div className="text-muted">{a.line}</div></button>
-              <button aria-label="Delete address" onClick={() => updateUser(currentUser.id, { addresses: currentUser.addresses.filter((x) => x.id !== a.id) })}><Trash2 size={16} className="text-gray-400 hover:text-red-600" /></button>
+              <button aria-label="Delete address" onClick={async () => { const result = await deleteAddress(a.id); if (result.error) toast(result.error, 'error'); }}><Trash2 size={16} className="text-gray-400 hover:text-red-600" /></button>
             </div>
           ))}
           {!currentUser.addresses?.length && <p className="text-sm text-muted">No addresses yet.</p>}
@@ -75,8 +82,7 @@ export default function Profile() {
 
       <Card className="divide-y">
         <Link to="/signup?role=restaurant" className="flex items-center gap-3 p-4 text-sm"><Store size={18} className="text-brand-500" /><span className="flex-1 font-semibold">Own a cafe? Partner with Repeato</span><ChevronRight size={16} /></Link>
-        <button onClick={() => { resetDemo(); nav('/'); }} className="flex w-full items-center gap-3 p-4 text-left text-sm"><RotateCcw size={18} className="text-gray-500" /><span className="flex-1 font-semibold">Reset demo data</span></button>
-        <button onClick={() => { logout(); nav('/'); }} className="flex w-full items-center gap-3 p-4 text-left text-sm text-red-600"><LogOut size={18} /><span className="font-semibold">Log out</span></button>
+        <button onClick={() => { logout(); nav('/login'); }} className="flex w-full items-center gap-3 p-4 text-left text-sm text-red-600"><LogOut size={18} /><span className="font-semibold">Log out</span></button>
       </Card>
 
       <Modal open={!!addr} onClose={() => setAddr(null)} title={addr?.id ? 'Edit address' : 'Add address'} footer={<><Button variant="outline" onClick={() => setAddr(null)}>Cancel</Button><Button onClick={saveAddr}>Save</Button></>}>

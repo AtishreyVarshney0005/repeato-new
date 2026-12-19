@@ -1,30 +1,70 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Megaphone, Gift, BarChart3, TrendingUp, Check, Coins, Repeat, Store, Menu } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowRight, ArrowDown, Megaphone, Gift, BarChart3, TrendingUp, Check, Coins, Store, Menu } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Button, Logo } from '../../components/ui/index.jsx';
 import Footer from '../../components/Footer.jsx';
 import TravelStorySection from '../../components/TravelStorySection.jsx';
 import { useStore } from '../../context/StoreContext.jsx';
 import { HOME_FOR, PUBLIC_SECTION_LINKS, scrollToPublicSection } from '../../lib/navigation.js';
+import heroVideo from '../../../assets/hero video.webm';
+import promoVideo from '../../../assets/video.webm';
+import restaurantSectionBackground from '../../../assets/For_restraunt_bg.webp';
+import howLoopBackground from '../../../assets/how_it_works_bg.webp';
+import './HowSection.css';
 
 const primaryNavigationLinks = PUBLIC_SECTION_LINKS.filter((section) => section.id !== 'demo');
+const restaurantFeatures = [
+  [Store, 'Your own menu, takeaway pricing and restaurant photos'],
+  [Check, 'Your own GST rate and packaging charges'],
+  [BarChart3, 'Live takeaway order board for the kitchen and counter'],
+  [Coins, 'Coins, stamp cards and targeted campaigns'],
+  [TrendingUp, 'Customer insights across visits, spend and tiers'],
+];
+const revenueBars = [38, 54, 46, 67, 59, 82, 100];
+const loopSteps = [
+  ['Pick Your Cafe', 'Choose the places you visit and start collecting rewards.'],
+  ['Order Takeaway', 'Choose from the menu and collect your order at the counter.'],
+  ['Pay & Earn', 'Pay in cash when you pick up your order. Every order earns coins.'],
+  ['Come Back', 'Redeem coins and stamps on your next visit.'],
+];
+const loopImageModules = import.meta.glob('../../../assets/How the Loop Works/**/*.webp', { eager: true, import: 'default' });
+const getLoopStepImages = (folder) => Object.entries(loopImageModules)
+  .filter(([path]) => path.includes(`/How the Loop Works/${folder}/`))
+  .sort(([left], [right]) => left.localeCompare(right))
+  .map(([, image]) => image);
+const loopStepImages = [
+  getLoopStepImages('Pick Your Cafe'),
+  getLoopStepImages('Order Takeaway'),
+  getLoopStepImages('Pay & Earn'),
+  getLoopStepImages('Come Back'),
+];
+const loopSlideCount = loopStepImages[0].length;
 
 export default function Landing() {
-  const { currentUser } = useStore();
+  const { currentUser, authStatus } = useStore();
   const [mobileNav, setMobileNav] = useState(false);
-  const cta = currentUser ? HOME_FOR[currentUser.role] : '/signup';
+  const [loopSlideIndex, setLoopSlideIndex] = useState(0);
+  const cta = currentUser ? HOME_FOR[currentUser.role] : authStatus === 'checking' ? '/app' : '/signup';
+  const ctaLabel = currentUser || authStatus === 'checking' ? 'Open app' : 'Get Started';
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      setLoopSlideIndex((slideIndex) => (slideIndex + 1) % loopSlideCount);
+    }, 2000);
+    return () => window.clearInterval(intervalId);
+  }, []);
 
   return (
     <div className="bg-white">
-      <header id="top" className="relative z-20 bg-ink text-white">
-        <div className="mx-auto flex h-20 max-w-6xl items-center px-2">
-          <Logo dark />
-          <nav className="ml-10 hidden md:flex gap-7 text-sm text-gray-300">
+      <header id="top" className="absolute inset-x-0 top-0 z-20 px-4 pt-4 text-white sm:px-6 lg:px-8">
+        <div className="relative mx-auto flex h-16 max-w-7xl items-center justify-between rounded-2xl border border-white/15 bg-black/35 px-4 shadow-lg shadow-black/10 backdrop-blur-xl sm:px-6">
+          <Logo dark className="shrink-0" />
+          <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 md:flex">
             {primaryNavigationLinks.map((section) => (
               <a
                 key={section.id}
                 href={`#${section.id}`}
-                className="hover:text-white"
+                className="rounded-xl px-3 py-2 text-sm font-medium text-white/80 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                 onClick={(event) => {
                   event.preventDefault();
                   scrollToPublicSection(section.id);
@@ -34,28 +74,28 @@ export default function Landing() {
               </a>
             ))}
           </nav>
-          <div className="ml-auto hidden sm:flex gap-2">
+          <div className="ml-auto hidden items-center gap-2 sm:flex">
             <Link to="/login"><Button variant="outline" className="!bg-transparent !text-white border-white/30 hover:!bg-white/10">Login</Button></Link>
-            <Link to={cta}><Button>{currentUser ? 'Open app' : 'Get Started'}</Button></Link>
+            <Link to={cta}><Button>{ctaLabel}</Button></Link>
           </div>
           <button
             type="button"
-            className="ml-auto sm:hidden p-2"
+            className="ml-auto grid h-10 w-10 place-items-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 sm:hidden"
             onClick={() => setMobileNav((v) => !v)}
             aria-label="Menu"
             aria-expanded={mobileNav}
             aria-controls="mobile-landing-nav"
           >
-            <Menu />
+            <Menu size={20} />
           </button>
         </div>
         {mobileNav && (
-          <div id="mobile-landing-nav" className="relative mx-4 mb-4 flex flex-col gap-2 rounded-2xl bg-white/10 p-3 sm:hidden">
+          <div id="mobile-landing-nav" className="mx-auto mt-2 flex max-w-7xl flex-col gap-2 rounded-2xl border border-white/15 bg-black/80 p-3 shadow-xl backdrop-blur-xl sm:hidden">
             {primaryNavigationLinks.map((section) => (
               <a
                 key={section.id}
                 href={`#${section.id}`}
-                className="rounded-xl px-3 py-2 text-sm text-gray-200 hover:bg-white/10 hover:text-white"
+                className="rounded-xl px-3 py-2.5 text-sm font-medium text-white/85 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                 onClick={(event) => {
                   event.preventDefault();
                   setMobileNav(false);
@@ -69,11 +109,27 @@ export default function Landing() {
               <Button variant="outline" className="w-full !bg-transparent !text-white border-white/30">Login</Button>
             </Link>
             <Link to={cta} onClick={() => setMobileNav(false)}>
-              <Button className="w-full">{currentUser ? 'Open app' : 'Get Started'}</Button>
+              <Button className="w-full">{ctaLabel}</Button>
             </Link>
           </div>
         )}
       </header>
+
+      {/* Hero */}
+      <section className="relative isolate flex min-h-[560px] items-center overflow-hidden bg-ink px-4 py-20 text-white sm:min-h-[640px] md:min-h-screen">
+        <video
+          className="absolute inset-0 z-0 h-full w-full object-cover"
+          src={heroVideo}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          tabIndex={-1}
+        />
+        <div className="absolute inset-0 z-10 bg-gradient-to-r from-black/35 via-black/25 to-black/15" />
+      </section>
 
       {/* Why */}
       <section id="features" className="mx-auto max-w-6xl px-4 py-16">
@@ -96,49 +152,160 @@ export default function Landing() {
       </section>
 
       {/* How */}
-      <section id="how" className="bg-canvas py-16">
-        <div className="mx-auto max-w-6xl px-4">
-          <h2 className="text-3xl font-extrabold tracking-tight">How the loop works</h2>
-          <div className="mt-8 grid gap-4 md:grid-cols-4">
-            {[
-              [Store, '1. Pick your cafe', 'Choose the places you visit and start collecting rewards.'],
-              [Store, '2. Order takeaway', 'Choose from the menu and collect your order at the counter.'],
-              [Coins, '3. Pay & earn', 'Pay in cash when you pick up your order. Every order earns coins.'],
-              [Repeat, '4. Come back', 'Redeem coins & stamps on your next visit.'],
-            ].map(([I, t, d]) => (
-              <div key={t} className="card relative p-6">
-                <I className="text-brand-500" />
-                <h3 className="mt-3 font-bold">{t}</h3>
-                <p className="mt-1 text-sm text-muted">{d}</p>
-              </div>
-            ))}
+      <section id="how" className="how-loop-section relative isolate overflow-hidden bg-gradient-to-br from-white via-orange-50/50 to-white pb-10 pt-16 sm:pt-20">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45" style={{ backgroundImage: `url(${howLoopBackground})` }} />
+        <div aria-hidden="true" className="pointer-events-none absolute -left-32 top-12 h-72 w-72 rounded-full bg-orange-100/70 blur-3xl" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-20 h-80 w-80 rounded-full bg-rose-100/60 blur-3xl" />
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-2xl text-center">
+            <span className="inline-flex items-center gap-2 rounded-full border border-orange-100 bg-white/80 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-brand-700 shadow-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-orange-500 to-red-500" />
+              Simple Process
+            </span>
+            <h2 className="mt-4 font-logo text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+              How the <span className="bg-gradient-to-r from-orange-500 via-brand-500 to-red-500 bg-clip-text text-transparent">Loop</span> Works
+            </h2>
+            <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-gray-600 sm:text-base">
+              Four simple steps that make every order more rewarding.
+            </p>
+          </div>
+
+          <div className="mt-10 grid gap-x-8 gap-y-8 md:grid-cols-2 md:gap-y-10 lg:grid-cols-4 lg:gap-x-5 lg:gap-y-0">
+            {loopSteps.map(([title, description], index) => {
+              const connectorPosition = index === 1
+                ? 'md:-bottom-10 lg:bottom-auto lg:left-auto lg:right-[-1.375rem] lg:top-1/2 lg:translate-x-1/2 lg:-translate-y-1/2'
+                : 'md:bottom-auto md:left-auto md:right-[-1.375rem] md:top-1/2 md:translate-x-1/2 md:-translate-y-1/2';
+
+              return (
+                <article key={title} className="card how-step-card group relative min-h-[230px] rounded-3xl border border-orange-100/80 bg-gradient-to-br from-orange-100/80 via-white to-rose-100/70 p-px shadow-[0_16px_40px_-28px_rgba(234,88,12,0.42)] transition duration-300 hover:-translate-y-1.5 hover:border-orange-200 hover:shadow-[0_24px_50px_-28px_rgba(234,88,12,0.5)]">
+                  <div className="relative h-full rounded-[calc(1.5rem-1px)] bg-white/95 p-5 sm:p-6">
+                    <span aria-hidden="true" className="absolute right-5 top-4 bg-gradient-to-br from-orange-500 to-red-500 bg-clip-text text-3xl font-extrabold leading-none text-transparent">
+                      0{index + 1}
+                    </span>
+                    <div aria-hidden="true" className="how-step-slideshow relative mt-8 aspect-[16/10] overflow-hidden rounded-2xl bg-orange-50">
+                      {loopStepImages[index].map((image, imageIndex) => (
+                        <img
+                          key={image}
+                          src={image}
+                          alt=""
+                          loading={imageIndex === 0 ? 'eager' : 'lazy'}
+                          decoding="async"
+                          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${imageIndex === loopSlideIndex ? 'opacity-100' : 'opacity-0'}`}
+                        />
+                      ))}
+                    </div>
+                    <h3 className="mt-4 font-logo text-lg font-bold tracking-tight text-ink sm:text-xl">{title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-gray-600">{description}</p>
+                  </div>
+
+                  {index < loopSteps.length - 1 && (
+                    <span aria-hidden="true" className={`how-step-connector absolute -bottom-8 left-1/2 z-10 -translate-x-1/2 text-brand-500 ${connectorPosition}`}>
+                      <ArrowRight className={`how-loop-arrow-right hidden h-5 w-5 ${index === 1 ? 'lg:block' : 'md:block'}`} strokeWidth={2.5} />
+                      <ArrowDown className={`how-loop-arrow-down h-5 w-5 ${index === 1 ? 'md:block lg:hidden' : 'md:hidden'}`} strokeWidth={2.5} />
+                    </span>
+                  )}
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>
 
+      <section className="w-full bg-[#171717]">
+        <video
+          className="block h-auto aspect-video w-full object-contain"
+          src={promoVideo}
+          autoPlay
+          muted
+          loop
+          playsInline
+          disablePictureInPicture
+          controlsList="nopic"
+          preload="metadata"
+          aria-label="Repeato promotional video"
+        />
+      </section>
+
       {/* Restaurants */}
-      <section id="restaurants" className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-16 md:grid-cols-2">
-        <div className="rounded-3xl bg-gradient-to-br from-brand-50 to-orange-100 p-6">
-          <div className="card p-5">
-            <div className="text-sm font-semibold text-muted">Today at The Brew House</div>
-            <div className="mt-3 grid grid-cols-3 gap-3 text-center">
-              {[['₹18.4k', 'Revenue'], ['62%', 'Repeat'], ['48', 'Orders']].map(([v, l]) => (
-                <div key={l} className="rounded-xl bg-canvas p-3"><div className="text-xl font-extrabold">{v}</div><div className="text-xs text-muted">{l}</div></div>
+      <section id="restaurants" className="restaurant-features-section relative isolate overflow-hidden bg-gradient-to-br from-white via-white to-orange-50/70 pb-16 pt-4 sm:pb-20">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45" style={{ backgroundImage: `url(${restaurantSectionBackground})` }} />
+        <div aria-hidden="true" className="pointer-events-none absolute -left-36 -top-24 h-96 w-96 rounded-full bg-orange-100/70 blur-3xl" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 -right-24 h-96 w-96 rounded-full bg-rose-100/60 blur-3xl" />
+        <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 sm:px-6 md:grid-cols-2 md:gap-8 lg:gap-14 lg:px-8">
+          <div className="relative rounded-[2rem] border border-orange-100/80 bg-white/90 p-4 shadow-[0_24px_70px_-38px_rgba(234,88,12,0.45)] backdrop-blur sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-orange-100 to-rose-100 text-brand-600">
+                  <BarChart3 size={21} />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-ink">Analytics overview</p>
+                  <p className="mt-0.5 truncate text-xs text-muted">The Brew House</p>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-full border border-orange-100 bg-orange-50 px-2.5 py-1.5 text-[10px] font-semibold text-brand-700 sm:text-xs">Last 30 days</span>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                ['Revenue', '₹18.4k', '+12.8%'],
+                ['Repeat customers', '62%', '+8.2%'],
+                ['Total orders', '48', '+12.4%'],
+              ].map(([label, value, change]) => (
+                <div key={label} className="min-w-0 rounded-2xl border border-orange-100/70 bg-gradient-to-br from-white to-orange-50/70 p-3 sm:p-3.5">
+                  <p className="truncate text-[11px] font-medium text-muted sm:text-xs">{label}</p>
+                  <p className="mt-1.5 text-xl font-extrabold tracking-tight text-ink sm:text-2xl">{value}</p>
+                  <p className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-emerald-600 sm:text-[11px]">
+                    <TrendingUp size={12} /> {change}
+                  </p>
+                </div>
               ))}
             </div>
-            <div className="mt-4 flex h-24 items-end gap-1.5">
-              {[30, 45, 38, 60, 52, 75, 68, 90, 82, 100].map((h, i) => <div key={i} className="flex-1 rounded-t-md bg-brand-500/80" style={{ height: `${h}%` }} />)}
+
+            <div className="mt-4 rounded-2xl border border-orange-100/70 bg-white p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-ink">Revenue trends</h3>
+                  <p className="mt-1 text-xs text-muted">Sales performance across the week</p>
+                </div>
+                <span className="rounded-full bg-orange-50 px-2.5 py-1 text-[10px] font-semibold text-brand-700 sm:text-xs">This week</span>
+              </div>
+              <div role="img" aria-label="Revenue chart for Monday through Sunday" className="mt-5 flex h-36 items-end gap-2 sm:h-44 sm:gap-3">
+                {revenueBars.map((height, index) => (
+                  <div key={index} className="feature-chart-bar min-w-0 flex-1 rounded-t-lg bg-gradient-to-t from-orange-500 via-brand-500 to-rose-400 shadow-sm shadow-orange-500/15 transition duration-200 hover:saturate-150" style={{ height: `${height}%`, animationDelay: `${index * 55}ms` }} />
+                ))}
+              </div>
+              <div aria-hidden="true" className="mt-2 flex justify-between text-[10px] font-medium uppercase tracking-wide text-gray-400 sm:text-[11px]">
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <span key={day}>{day}</span>)}
+              </div>
             </div>
           </div>
-        </div>
-        <div>
-          <h2 className="text-3xl font-extrabold tracking-tight">Powerful features for lasting relationships</h2>
-          <ul className="mt-5 space-y-3">
-            {['Your own menu, takeaway pricing and restaurant photos', 'Your own GST rate and packaging charges', 'Live takeaway order board for the kitchen & counter', 'Coins, stamp cards & targeted campaigns', 'Customer insights: visits, spend, tier'].map((t) => (
-              <li key={t} className="flex items-start gap-3 text-sm"><span className="mt-0.5 grid h-5 w-5 place-items-center rounded-full bg-brand-500 text-white"><Check size={13} /></span>{t}</li>
-            ))}
-          </ul>
-          <Link to="/signup?role=restaurant"><Button className="mt-6" iconRight={ArrowRight}>List your restaurant</Button></Link>
+
+          <div className="md:py-4">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-600">Built for restaurant growth</p>
+            <h2 className="mt-3 font-logo text-3xl font-bold leading-tight tracking-tight text-ink sm:text-4xl">
+              Powerful features for
+              <span className="mt-1 block bg-gradient-to-r from-orange-500 via-brand-500 to-red-500 bg-clip-text text-transparent">lasting relationships</span>
+            </h2>
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-gray-600">
+              Turn every visit into a reason to come back with tools designed for your team and your regulars.
+            </p>
+            <ul className="mt-6 space-y-3">
+              {restaurantFeatures.map(([Icon, text]) => (
+                <li key={text} className="flex items-center gap-3 rounded-2xl border border-orange-100/80 bg-white/80 p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-orange-200 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:transform-none">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-orange-100 to-rose-100 text-brand-600">
+                    <Icon size={19} strokeWidth={2.2} />
+                  </span>
+                  <span className="text-sm font-medium leading-relaxed text-gray-700">{text}</span>
+                </li>
+              ))}
+            </ul>
+            <Link to="/signup?role=restaurant">
+              <Button className="mt-7 !rounded-2xl !bg-brand-500 bg-gradient-to-r from-orange-500 via-brand-500 to-red-500 !px-6 !py-3 !text-white !shadow-lg !shadow-orange-500/25 transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-red-500/25 motion-reduce:transition-none motion-reduce:hover:transform-none" iconRight={ArrowRight}>
+                List your restaurant
+              </Button>
+            </Link>
+          </div>
         </div>
       </section>
 

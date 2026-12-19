@@ -19,8 +19,21 @@ const userFields = 'id, name, email, phone, role, status, wallet, created_at';
 
 app.disable('x-powered-by');
 app.use(helmet());
+const frontendOrigins = new Set(
+  (process.env.FRONTEND_ORIGIN || 'http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+);
+if (process.env.NODE_ENV !== 'production') {
+  frontendOrigins.add('http://localhost:5173');
+  frontendOrigins.add('http://127.0.0.1:5173');
+}
 app.use(cors({
-  origin: process.env.FRONTEND_ORIGIN || 'http://localhost:5173',
+  origin(origin, callback) {
+    if (!origin || frontendOrigins.has(origin)) return callback(null, true);
+    return callback(new Error('Origin is not allowed by CORS'));
+  },
   credentials: true,
 }));
 app.use(express.json({ limit: '1mb' }));
@@ -230,7 +243,12 @@ app.delete('/api/addresses/:addressId', requireAuth, requireRole('customer'), as
 
 app.get('/api/loyalty', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
   const [accountRows] = await pool.execute(
-    `SELECT la.restaurant_id AS restaurantId, r.name AS restaurantName, la.coins, la.visits,
+    `SELECT la.restaurant_id AS restaurantId, r.name AS restaurantName, r.type AS restaurantType,
+            r.area AS restaurantArea, r.city AS restaurantCity, r.rating AS restaurantRating,
+            r.rating_count AS restaurantRatingCount, r.emoji AS restaurantEmoji, r.cover AS restaurantCover,
+            r.cost_for_two AS restaurantCostForTwo, r.eta AS restaurantEta, r.status AS restaurantStatus,
+            r.phone AS restaurantPhone, r.address AS restaurantAddress, r.settings AS restaurantSettings,
+            la.coins, la.visits,
             la.stamps, la.lifetime_spend AS lifetimeSpend, la.last_visit AS lastVisit
      FROM loyalty_accounts la JOIN restaurants r ON r.id = la.restaurant_id
      WHERE la.user_id = ? ORDER BY la.last_visit DESC, r.name`,
@@ -243,7 +261,28 @@ app.get('/api/loyalty', requireAuth, requireRole('customer'), asyncRoute(async (
     const tier = tiers.reduce((current, candidate) => (
       account.visits >= candidate.minVisits ? candidate : current
     ), tiers[0] || null);
-    return { ...account, coins: Number(account.coins), tier: tier?.name || 'Bronze' };
+    return {
+      ...account,
+      coins: Number(account.coins),
+      tier: tier?.name || 'Bronze',
+      restaurant: {
+        id: account.restaurantId,
+        name: account.restaurantName,
+        type: account.restaurantType,
+        area: account.restaurantArea,
+        city: account.restaurantCity,
+        rating: Number(account.restaurantRating || 0),
+        ratingCount: Number(account.restaurantRatingCount || 0),
+        emoji: account.restaurantEmoji,
+        cover: account.restaurantCover,
+        costForTwo: Number(account.restaurantCostForTwo || 0),
+        eta: account.restaurantEta,
+        status: account.restaurantStatus,
+        phone: account.restaurantPhone,
+        address: account.restaurantAddress,
+        settings: json(account.restaurantSettings),
+      },
+    };
   });
   res.json({ loyalty });
 }));
@@ -254,16 +293,19 @@ app.get('/api/coupons', requireAuth, requireRole('customer'), asyncRoute(async (
     : null;
   const [coupons] = await pool.execute(
     `SELECT c.id, c.code, c.title, c.restaurant_id AS restaurantId, c.discount_type AS discountType,
-            c.value, c.min_order AS minOrder, c.max_discount AS maxDiscount, c.expires_at AS expiresAt
+            c.value, c.min_order AS minOrder, c.max_discount AS maxDiscount, c.expires_at AS expiresAt,
+            EXISTS (
+              SELECT 1 FROM coupon_redemptions cr WHERE cr.coupon_id = c.id AND cr.user_id = ?
+            ) AS used
      FROM coupons c
-     WHERE c.active = 1 AND (c.expires_at IS NULL OR c.expires_at > NOW())
-       AND (c.user_id IS NULL OR c.user_id = ?)
-       AND (c.restaurant_id IS NULL OR c.restaurant_id = ?)
-       AND NOT EXISTS (
+     WHERE c.active = 1
+       AND ((c.expires_at IS NULL OR c.expires_at > NOW()) OR EXISTS (
          SELECT 1 FROM coupon_redemptions cr WHERE cr.coupon_id = c.id AND cr.user_id = ?
-       )
+       ))
+       AND (c.user_id IS NULL OR c.user_id = ?)
+       AND (? IS NULL OR c.restaurant_id IS NULL OR c.restaurant_id = ?)
      ORDER BY c.expires_at IS NULL, c.expires_at, c.code`,
-    [req.user.id, restaurantId, req.user.id],
+    [req.user.id, req.user.id, req.user.id, restaurantId, restaurantId],
   );
   res.json({ coupons });
 }));
@@ -561,7 +603,14 @@ app.patch('/api/campaigns/:campaignId', requireAuth, requireRole('restaurant', '
 }));
 
 app.get('/api/orders', requireAuth, asyncRoute(async (req, res) => {
-  let sql = 'SELECT * FROM orders';
+  let sql = `SELECT o.*, r.name AS restaurant_name, r.type AS restaurant_type,
+                    r.area AS restaurant_area, r.city AS restaurant_city, r.rating AS restaurant_rating,
+                    r.rating_count AS restaurant_rating_count, r.emoji AS restaurant_emoji,
+                    r.cover AS restaurant_cover, r.cost_for_two AS restaurant_cost_for_two,
+                    r.eta AS restaurant_eta, r.status AS restaurant_status,
+                    r.phone AS restaurant_phone, r.address AS restaurant_address,
+                    r.settings AS restaurant_settings
+             FROM orders o JOIN restaurants r ON r.id = o.restaurant_id`;
   const values = [];
   if (req.user.role === 'customer') {
     sql += ' WHERE user_id = ?';
@@ -587,6 +636,17 @@ app.get('/api/orders', requireAuth, asyncRoute(async (req, res) => {
   res.json({ orders: orders.map((order) => ({
     id: order.id, userId: order.user_id, restaurantId: order.restaurant_id, mode: order.mode,
     table: order.table_number, address: order.delivery_address, note: order.note, status: order.status,
+    rating: order.rating,
+    restaurantName: order.restaurant_name,
+    restaurant: {
+      id: order.restaurant_id, name: order.restaurant_name, type: order.restaurant_type,
+      area: order.restaurant_area, city: order.restaurant_city, rating: Number(order.restaurant_rating || 0),
+      ratingCount: Number(order.restaurant_rating_count || 0), emoji: order.restaurant_emoji,
+      cover: order.restaurant_cover, costForTwo: Number(order.restaurant_cost_for_two || 0),
+      eta: order.restaurant_eta, status: order.restaurant_status,
+      phone: order.restaurant_phone, address: order.restaurant_address,
+      settings: json(order.restaurant_settings),
+    },
     createdAt: new Date(order.created_at).getTime(),
     items: itemsByOrder.get(order.id) || [],
     bill: {
@@ -741,7 +801,13 @@ app.get('/api/orders/:orderId', requireAuth, asyncRoute(async (req, res) => {
     values.push(req.user.id);
   }
   const [rows] = await pool.execute(
-    `SELECT o.*, r.name AS restaurant_name
+    `SELECT o.*, r.name AS restaurant_name, r.type AS restaurant_type,
+            r.area AS restaurant_area, r.city AS restaurant_city, r.rating AS restaurant_rating,
+            r.rating_count AS restaurant_rating_count, r.emoji AS restaurant_emoji,
+            r.cover AS restaurant_cover, r.cost_for_two AS restaurant_cost_for_two,
+            r.eta AS restaurant_eta, r.status AS restaurant_status,
+            r.phone AS restaurant_phone, r.address AS restaurant_address,
+            r.settings AS restaurant_settings
      FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
      WHERE o.id = ? AND ${access} LIMIT 1`,
     values,
@@ -759,6 +825,15 @@ app.get('/api/orders/:orderId', requireAuth, asyncRoute(async (req, res) => {
       userId: order.user_id,
       restaurantId: order.restaurant_id,
       restaurantName: order.restaurant_name,
+      restaurant: {
+        id: order.restaurant_id, name: order.restaurant_name, type: order.restaurant_type,
+        area: order.restaurant_area, city: order.restaurant_city, rating: Number(order.restaurant_rating || 0),
+        ratingCount: Number(order.restaurant_rating_count || 0), emoji: order.restaurant_emoji,
+        cover: order.restaurant_cover, costForTwo: Number(order.restaurant_cost_for_two || 0),
+        eta: order.restaurant_eta, status: order.restaurant_status,
+        phone: order.restaurant_phone, address: order.restaurant_address,
+        settings: json(order.restaurant_settings),
+      },
       mode: order.mode,
       table: order.table_number,
       address: order.delivery_address,

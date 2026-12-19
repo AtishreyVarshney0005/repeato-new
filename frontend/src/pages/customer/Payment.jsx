@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Banknote, Lock, Gift, Wallet } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, Modal } from '../../components/ui/index.jsx';
+import { useToast } from '../../components/ui/Toast.jsx';
 import { inr, MODE_LABEL } from '../../lib/format.js';
 import { useCheckout } from './useCheckout.js';
 import BillSummary from './BillSummary.jsx';
@@ -11,24 +12,30 @@ export default function Payment() {
   const { cart, placeOrder, clearCart, currentUser } = useStore();
   const { restaurant: r, lines, bill } = useCheckout();
   const nav = useNavigate();
+  const toast = useToast();
   const [stage, setStage] = useState(false);
 
   if (!r || !lines.length) return <Navigate to="/app/cart" replace />;
 
   const zeroPay = bill.payable === 0;
 
-  const finish = () => {
-    const order = placeOrder({
+  const finish = async () => {
+    const result = await placeOrder({
       restaurantId: r.id, lines, mode: 'takeaway',
       couponId: cart.couponId, coinsToUse: cart.coinsToUse || 0, walletToUse: cart.walletOn ? currentUser.wallet : 0, note: cart.note,
     });
+    if (result.error) {
+      setStage(false);
+      toast(result.error, 'error');
+      return;
+    }
     clearCart();
-    nav(`/app/orders/${order.id}/success`, { replace: true });
+    nav(`/app/orders/${result.order.id}/success`, { replace: true });
   };
 
   const pay = () => {
     setStage(true);
-    setTimeout(finish, 900);
+    setTimeout(() => { finish(); }, 900);
   };
 
   return (

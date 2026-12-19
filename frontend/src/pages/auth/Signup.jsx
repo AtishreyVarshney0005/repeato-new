@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { User, Mail, Phone, Lock, Store, ShoppingBag, ArrowRight, ShieldCheck, ArrowLeft, Check } from 'lucide-react';
+import { User, Mail, Phone, Lock, Eye, EyeOff, Store, ShoppingBag, ArrowRight } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Field, Input, Segmented } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import AuthShell from './AuthShell.jsx';
-import { OtpInput } from './Login.jsx';
 
 function strength(p) {
   let s = 0;
@@ -22,12 +21,11 @@ export default function Signup() {
   const toast = useToast();
   const [params] = useSearchParams();
   const [role, setRole] = useState(params.get('role') === 'restaurant' ? 'restaurant' : 'customer');
-  const [step, setStep] = useState(1);
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
-  const [otp, setOtp] = useState('');
   const [errors, setErrors] = useState({});
   const [agree, setAgree] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const pw = strength(form.password);
 
@@ -42,63 +40,56 @@ export default function Signup() {
     return !Object.keys(e).length;
   };
 
-  const next = (e) => {
+  const create = async (e) => {
     e.preventDefault();
     if (!validate()) return;
-    setStep(2);
-    toast('Demo only: SMS delivery is not configured. Use code 123456.', 'info');
-  };
-
-  const create = async () => {
-    if (otp !== '123456') return setErrors({ otp: 'Incorrect code – use 123456 in this demo' });
     setCreating(true);
     const account = { ...form, phone: `+91 ${form.phone.replace(/\D/g, '').replace(/(\d{5})(\d{5})/, '$1 $2')}`, role };
     const res = role === 'restaurant' ? await signupRestaurant(account) : await signup(account);
     setCreating(false);
-    if (res.error) { setStep(1); return setErrors({ email: res.error }); }
-    toast(role === 'customer' ? 'Account created! ₹100 welcome credit added 🎉' : 'Account created! Let\'s set up your restaurant.');
+    if (res.error) return setErrors({ email: res.error });
+    toast(role === 'customer' ? 'Account created successfully.' : 'Account created! Let\'s set up your restaurant.');
     nav(role === 'customer' ? '/app/select-cafes' : '/restaurant/onboarding', { replace: true });
   };
 
   return (
-    <AuthShell>
-      {step === 1 ? (
-        <>
-          <h1 className="text-3xl font-extrabold tracking-tight">Create your account</h1>
-          <p className="mt-1 text-sm text-muted">Join in under a minute</p>
-          <Segmented className="mt-5 w-full [&>button]:flex-1 [&>button]:justify-center" value={role} onChange={setRole}
+    <AuthShell variant={role === 'restaurant' ? 'restaurant-signup' : 'customer-signup'}>
+      <>
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+            Create your <span className="bg-gradient-to-r from-orange-500 to-red-500 bg-clip-text text-transparent">account</span>
+          </h1>
+          <p className="mt-1 text-sm text-muted">{role === 'restaurant' ? 'Join Repeato and grow your restaurant business.' : 'Join Repeato and earn rewards on every order.'}</p>
+          <Segmented className="signup-role-switcher mt-5 w-full [&>button]:flex-1 [&>button]:justify-center" value={role} onChange={setRole}
             options={[{ value: 'customer', label: 'I\'m a customer', icon: ShoppingBag }, { value: 'restaurant', label: 'Restaurant partner', icon: Store }]} />
 
-          <div className="my-4 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-gray-200" />with email<span className="h-px flex-1 bg-gray-200" /></div>
+          {role !== 'restaurant' && (
+            <div className="my-4 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-gray-200" />with email<span className="h-px flex-1 bg-gray-200" /></div>
+          )}
 
-          <form onSubmit={next} className="space-y-3">
+          <form onSubmit={create} className={`signup-form space-y-3 ${role === 'restaurant' ? 'mt-4' : ''}`}>
             <Field error={errors.name}><Input icon={User} placeholder={role === 'customer' ? 'Full name' : 'Owner\'s full name'} value={form.name} onChange={set('name')} autoComplete="name" /></Field>
             <Field error={errors.email}><Input icon={Mail} type="email" placeholder="Email address" value={form.email} onChange={set('email')} autoComplete="email" /></Field>
             <Field error={errors.phone}><Input icon={Phone} inputMode="tel" placeholder="Mobile number (10 digits)" value={form.phone} onChange={set('phone')} autoComplete="tel" /></Field>
             <Field error={errors.password}>
-              <Input icon={Lock} type="password" placeholder="Create password" value={form.password} onChange={set('password')} autoComplete="new-password" />
+              <div className="relative">
+                <Input icon={Lock} type={showPassword ? 'text' : 'password'} placeholder="Create password" value={form.password} onChange={set('password')} autoComplete="new-password" className="pr-12" />
+                <button type="button" onClick={() => setShowPassword((visible) => !visible)} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" aria-label={showPassword ? 'Hide password' : 'Show password'}>
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
               {form.password && (
                 <div className="mt-2 flex gap-1">{[0, 1, 2, 3].map((i) => <span key={i} className={`h-1 flex-1 rounded-full ${i < pw ? (pw < 2 ? 'bg-red-500' : pw < 3 ? 'bg-amber-500' : 'bg-emerald-500') : 'bg-gray-200'}`} />)}</div>
               )}
             </Field>
-            <label className="flex items-start gap-2 text-xs text-muted"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5 accent-brand-500" />I agree to the Terms of Service and Privacy Policy, and to receive order & reward updates.</label>
+            <label className="signup-terms flex items-start gap-2 text-xs leading-relaxed text-muted">
+              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5 accent-brand-500" />
+              <span>I agree to the <span className="font-semibold text-brand-600">Terms of Service</span> and <span className="font-semibold text-brand-600">Privacy Policy</span>, and to receive order &amp; reward updates.</span>
+            </label>
             {errors.agree && <p className="text-xs text-red-600">{errors.agree}</p>}
-            <Button type="submit" size="lg" className="w-full" iconRight={ArrowRight}>Continue</Button>
+            <Button type="submit" size="lg" className="signup-submit w-full" loading={creating} iconRight={ArrowRight}>Create account</Button>
           </form>
-          <p className="mt-6 text-center text-sm text-muted">Already a member? <Link to="/login" className="font-semibold text-brand-600">Sign in</Link></p>
-        </>
-      ) : (
-        <>
-          <button className="mb-4 flex items-center gap-1 text-xs font-semibold text-muted" onClick={() => setStep(1)}><ArrowLeft size={14} /> Back</button>
-          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-500"><ShieldCheck size={28} /></span>
-          <h1 className="mt-4 text-2xl font-extrabold">Verify your number</h1>
-          <p className="mt-1 text-sm text-muted">Enter the demo code <b>123456</b>. SMS delivery is not configured.</p>
-          <div className="mt-5"><OtpInput value={otp} onChange={setOtp} /></div>
-          {errors.otp && <p className="mt-2 text-sm text-red-600">{errors.otp}</p>}
-          <Button size="lg" className="mt-5 w-full" onClick={create} loading={creating} icon={Check}>Create account</Button>
-          {role === 'customer' && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">🎁 You&apos;ll get ₹100 in your Repeato wallet + code WELCOME50 for your first order.</p>}
-        </>
-      )}
+          <p className="mt-6 text-center text-sm text-muted">Already a member? <Link to={role === 'restaurant' ? '/login?role=restaurant' : '/login'} className="font-semibold text-brand-600">Sign in</Link></p>
+      </>
     </AuthShell>
   );
 }

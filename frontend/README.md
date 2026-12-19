@@ -1,12 +1,12 @@
 # Repeato — Loyalty-driven ordering for cafes & restaurants
 
-Responsive front-end prototype (mobile + web) with dummy data, covering the full end-to-end flow for **customers**, **restaurant owners** and **admins**.
+Responsive web app for **customers**, **restaurant owners** and **admins**.
 
 > Internal / confidential. Do not push to public repositories or share outside EvoluteIQ without approval.
 
 ## Node.js + MySQL backend
 
-A separate Express API and MySQL schema are available in `../backend` and `../database/schema.sql`. Customer email/password signup and sign-in, active restaurant discovery, restaurant-owner registration/sign-in/profile creation, and admin restaurant approval use the API. Seeded demo accounts and other demo data still use the local store. Admin sign-in is also authenticated by the API. See [backend setup](../backend/README.md) for database configuration and implemented routes.
+A separate Express API and MySQL schema are available in `../backend` and `../database/schema.sql`. Sign-in, account profiles, addresses, orders, loyalty balances, coupons, notifications, and restaurant data are loaded from the API using the authenticated account. See [backend setup](../backend/README.md) for database configuration and implemented routes.
 
 ## Quick start
 
@@ -17,16 +17,7 @@ npm run build      # production build in dist/
 npm run preview    # serve the build
 ```
 
-Node 18+ required. Demo app data lives in the browser (localStorage). Use **Profile → Reset demo data** or **Admin → Settings → Reset** to start fresh.
-
-### Demo accounts (password `demo123`)
-
-| Role | Email | Mobile (OTP `123456`) |
-|---|---|---|
-| Customer | brunda@repeato.app | 90000 00001 |
-| Restaurant owner | owner@brewhouse.in | 98450 11223 |
-
-The user login page has one-tap customer and restaurant demo buttons. Admins sign in separately at `/admin` using an account provisioned by the backend; see the [backend setup](../backend/README.md).
+Node 18+ required. There are no built-in user accounts or demo credentials. Create an account through sign-up; admins sign in at `/admin` using an account provisioned by the backend. See the [backend setup](../backend/README.md).
 
 ## Tech stack
 
@@ -34,13 +25,13 @@ The user login page has one-tap customer and restaurant demo buttons. Admins sig
 - React Router 6 (BrowserRouter; the host must serve the app entry point for `/admin`)
 - Tailwind CSS 3 with brand tokens (`#FF7A00`, `#0F0F0F`, `#6B7280`, `#F5F5F5`)
 - Recharts for charts, lucide-react for icons
-- One context store (`StoreContext`) that stands in for the backend
+- One context store (`StoreContext`) for API-backed sessions and view state
 
 ## End-to-end flows
 
 ### Customer
-1. **Sign up** with email and password. The displayed `123456` phone code is demo-only; SMS delivery is not configured. New customers get their welcome credit from the backend.
-2. **Sign in** with email + password. Mobile OTP and passkey sign-in are demo-only and are not connected to a delivery/authentication provider.
+1. **Sign up** with email and password. New customers get their welcome credit from the backend.
+2. **Sign in** with email and password. Mobile OTP sign-in is not enabled.
 3. **Select cafes** they've visited (onboarding).
 4. **Menu**: takeaway only. Prices include the restaurant's takeaway markup. Filters: veg, category, search.
 5. **Cart & checkout**: add cooking notes, apply a coupon, use restaurant coins (capped at a max %) and wallet credit, and see the full bill (packaging, platform fee, GST split into CGST/SGST).
@@ -76,8 +67,8 @@ The user login page has one-tap customer and restaurant demo buttons. Admins sig
 ```
 src/
   App.jsx                  routes + role guard
-  context/StoreContext.jsx state + actions (one action ≈ one future API call)
-  data/mockData.js         seeded dummy data
+  context/StoreContext.jsx authenticated session, API data and view state
+  data/mockData.js         public catalog examples and platform defaults only
   lib/pricing.js           bill & rewards engine (pure functions)
   lib/format.js, csv.js    helpers
   components/ui/           design system (Button, Modal, DataTable, Toggle…)
@@ -105,27 +96,27 @@ Rewards: `floor((item total − coupon)/100) × coinsPer100 × tier multiplier �
 
 > The tax treatment is simplified for the prototype. Confirm GST on packaging and platform fees with finance before go-live.
 
-## API contract (suggested backend endpoints)
+## API endpoints
 
 | Store action | Endpoint |
 |---|---|
-| login / loginWithIdentity | `POST /auth/login`, `POST /auth/otp/send`, `POST /auth/otp/verify`, `POST /auth/webauthn/*` |
-| signup | `POST /auth/signup` |
-| placeOrder | `POST /orders` (server recomputes the bill and rewards), `POST /payments/intent`, payment-gateway webhook |
-| updateOrderStatus | `PATCH /orders/:id/status` |
-| updateRestaurant | `PATCH /restaurants/:id`, `PATCH /restaurants/:id/settings` |
-| upsertMenuItem / deleteMenuItem | `PUT/DELETE /restaurants/:id/menu/:itemId` |
-| createCampaign / updateCampaign | `POST/PATCH /restaurants/:id/campaigns` |
-| setRestaurantStatus, setUserStatus, impersonate | `PATCH /admin/restaurants/:id`, `PATCH /admin/users/:id`, `POST /admin/impersonate` (time-limited, audited) |
-| audit | written server-side on every mutating call |
+| Login / session restore | `POST /api/auth/login`, `GET /api/me` |
+| Signup / account profile | `POST /api/auth/signup`, `GET/PATCH /api/me` |
+| Customer account data | `GET /api/addresses`, `/api/orders`, `/api/loyalty`, `/api/coupons`, `/api/notifications` |
+| Place order / status / rating | `POST /api/orders`, `PATCH /api/orders/:id/status`, `POST /api/orders/:id/rating` |
+| Restaurant profile and menu | `GET /api/restaurant/profile`, `PATCH /api/restaurants/:id`, `PUT/DELETE /api/restaurants/:id/menu/:itemId` |
+| Restaurant campaigns | `GET/POST /api/campaigns`, `PATCH /api/campaigns/:id` |
+| Admin data | `/api/admin/*` routes (admin role required) |
+| Audit | written server-side on mutating API calls |
 
-## Security notes for the production build
+## Security notes
 
-This prototype has **no backend**, so some shortcuts are deliberately insecure. They must not ship:
+Authenticated user and order data comes from the API; role and ownership checks are enforced server-side. Remaining considerations:
 
-- **Credentials are in `mockData.js`** in plain text, and sessions live in localStorage. In production: hashed passwords (argon2 / bcrypt), HttpOnly secure cookies or short-lived tokens, rate-limited OTP, and real WebAuthn passkeys.
-- **Role checks in `App.jsx` are UX only.** The API must check authorisation on every request (role + ownership, e.g. an owner can only change their own restaurant).
-- **Prices, discounts, coins and rewards are calculated on the client** for the demo. The server must recompute them and ignore totals sent by the client.
+- **Sessions** use bearer tokens stored in localStorage. Consider secure, HttpOnly cookies and token revocation for production.
+- **Role guards in `App.jsx` are UX only.** API endpoints enforce authorization and data ownership.
+- **Prices, discounts, coins and rewards shown by the client** are previews; the server recomputes them when orders are placed.
+- **OTP sign-in and password reset** are unavailable until a delivery and reset provider is integrated.
 - **Payments**: use a PCI-compliant gateway (Razorpay, Cashfree, etc.) with hosted card fields; never send card data to our servers. Verify webhook signatures and use idempotency keys.
 - **Secrets** (gateway keys, OAuth client secrets, SMS keys) go in environment variables or a secrets manager, never in the code.
 - **CSV exports** guard against formula injection (`lib/csv.js`). Restaurant exports mask customer emails.

@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useStore } from './context/StoreContext.jsx';
 import { HOME_FOR } from './lib/navigation.js';
@@ -54,19 +54,36 @@ export { HOME_FOR };
  * API on every request (role + ownership checks), never by the front end.
  */
 function RequireRole({ role, children }) {
-  const { currentUser } = useStore();
+  const { currentUser, authStatus, authError } = useStore();
   const loc = useLocation();
+  if (authStatus === 'checking') return <div className="grid min-h-screen place-items-center text-sm text-muted">Checking your account…</div>;
+  if (authStatus === 'error') {
+    return (
+      <div className="grid min-h-screen place-items-center p-6 text-center">
+        <div><p className="font-semibold">Unable to load your account.</p><p className="mt-1 text-sm text-muted">{authError}</p><Link className="mt-3 inline-block font-semibold text-brand-600" to="/login">Return to sign in</Link></div>
+      </div>
+    );
+  }
   if (!currentUser) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
-  if (currentUser.role !== role) return <Navigate to={HOME_FOR[currentUser.role]} replace />;
+  if (currentUser.role !== role) return <Navigate to={HOME_FOR[currentUser.role] || '/login'} replace />;
   return children;
 }
 
 function RequireAdmin({ children }) {
-  const { currentUser, apiToken, verifyAdminSession, logout } = useStore();
+  const { currentUser, apiToken, authStatus, authError, verifyAdminSession, logout } = useStore();
   const [status, setStatus] = useState(apiToken ? 'checking' : 'login');
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (authStatus === 'checking') {
+      setStatus('checking');
+      return undefined;
+    }
+    if (authStatus === 'error') {
+      setError(authError);
+      setStatus('login');
+      return undefined;
+    }
     if (!apiToken) {
       setStatus('login');
       return undefined;
@@ -87,7 +104,7 @@ function RequireAdmin({ children }) {
     });
 
     return () => { active = false; };
-  }, [apiToken, currentUser?.id, logout, verifyAdminSession]);
+  }, [apiToken, authError, authStatus, currentUser?.id, logout, verifyAdminSession]);
 
   if (status === 'checking') {
     return <div className="grid min-h-screen place-items-center text-sm text-muted">Checking admin access…</div>;

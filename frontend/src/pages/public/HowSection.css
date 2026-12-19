@@ -1,0 +1,24 @@
+@keyframes how-arrow-right {
+  0%, 100% { opacity: 0.7; transform: translateX(0); }
+  50% { opacity: 1; transform: translateX(5px); }
+}
+
+@keyframes how-arrow-down {
+  0%, 100% { opacity: 0.7; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(5px); }
+}
+
+.how-loop-arrow-right {
+  animation: how-arrow-right 1.7s ease-in-out infinite;
+}
+
+.how-loop-arrow-down {
+  animation: how-arrow-down 1.7s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .how-loop-arrow-right,
+  .how-loop-arrow-down {
+    animation: none;
+  }
+}

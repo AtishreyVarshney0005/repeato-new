@@ -5,7 +5,7 @@ Express REST API for the Repeato frontend. Requires Node.js 18+ and MySQL 8.0+.
 ## Setup
 
 1. Back up your database before applying schema changes. Run `database/schema.sql` in MySQL Workbench / the MySQL CLI. It creates missing tables and preserves existing rows.
-2. Copy `.env.example` to `.env`, then set the MySQL credentials and a random `JWT_SECRET` of at least 32 characters. If your MySQL server requires TLS, set `DB_SSL_CA` to its trusted CA certificate file path; do not enable unverified public-key retrieval.
+2. Copy `.env.example` to `.env`, then set the MySQL credentials, the exact deployed web origin in `FRONTEND_ORIGIN`, and a random `JWT_SECRET` of at least 32 characters. Development mode allows both `localhost:5173` and `127.0.0.1:5173`. If your MySQL server requires TLS, set `DB_SSL_CA` to its trusted CA certificate file path; do not enable unverified public-key retrieval.
 3. From this directory run `npm install`, then `npm run dev`.
 4. The API listens on `http://localhost:4000`; `GET /api/health` checks the database connection.
 5. To create or update the administrator, set `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`, then run `npm run admin:setup`. This explicitly promotes the configured email to admin and resets its password; the password is hashed before it is stored.

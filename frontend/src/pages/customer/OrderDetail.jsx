@@ -50,7 +50,11 @@ export default function OrderDetail() {
           {o.status === 'placed' && (
             <div className="mt-4 flex items-center justify-between rounded-xl bg-canvas p-3 text-sm print:hidden">
               <span className="text-muted">Waiting for {r.name} to accept…</span>
-              <Button size="sm" variant="outline" icon={X} onClick={() => { updateOrderStatus(o.id, 'cancelled'); toast('Order cancelled. Any payment will be refunded in 3–5 days.', 'info'); }}>Cancel</Button>
+              <Button size="sm" variant="outline" icon={X} onClick={async () => {
+                const result = await updateOrderStatus(o.id, 'cancelled');
+                if (result.error) return toast(result.error, 'error');
+                toast('Order cancelled. Any payment will be refunded in 3–5 days.', 'info');
+              }}>Cancel</Button>
             </div>
           )}
         </Card>
@@ -96,7 +100,11 @@ export default function OrderDetail() {
               <h3 className="font-bold">{o.rating ? 'Your rating' : 'Rate your experience'}</h3>
               <div className="mt-2 flex gap-1">
                 {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} onClick={() => { rateOrder(o.id, n); toast('Thanks for the feedback!'); }} aria-label={`${n} stars`}>
+                  <button key={n} onClick={async () => {
+                    const result = await rateOrder(o.id, n);
+                    if (result.error) return toast(result.error, 'error');
+                    toast('Thanks for the feedback!');
+                  }} aria-label={`${n} stars`}>
                     <Star size={28} className={n <= (o.rating || 0) ? 'fill-amber-400 text-amber-400' : 'text-gray-300'} />
                   </button>
                 ))}
