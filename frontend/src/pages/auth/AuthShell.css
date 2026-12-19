@@ -43,6 +43,26 @@
   box-shadow: 0 13px 28px rgb(249 115 22 / 30%) !important;
 }
 
+.admin-login-form input.input:not([type="checkbox"]) {
+  min-height: 48px;
+  border-color: #e7e5e4;
+  border-radius: 0.875rem;
+  background-color: rgb(255 255 255 / 96%);
+}
+
+.admin-login-form input.input:not([type="checkbox"]):focus {
+  border-color: #ff8a00;
+  box-shadow: 0 0 0 4px rgb(255 138 0 / 14%);
+}
+
+.admin-login-submit {
+  min-height: 50px;
+  border-radius: 0.875rem !important;
+  background: linear-gradient(100deg, #ff8a00, #ff5a00) !important;
+  color: #fff !important;
+  box-shadow: 0 10px 24px rgb(249 115 22 / 24%) !important;
+}
+
 .restaurant-login-form input.input:not([type="checkbox"]) {
   min-height: 50px;
   border-color: #f1e7e4;

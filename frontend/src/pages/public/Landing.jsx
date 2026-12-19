@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, ArrowDown, Megaphone, Gift, BarChart3, TrendingUp, Check, Coins, Store, Menu } from 'lucide-react';
+import { ArrowRight, ArrowDown, BarChart3, TrendingUp, Check, Coins, Store, Menu } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, Logo } from '../../components/ui/index.jsx';
 import Footer from '../../components/Footer.jsx';
@@ -10,6 +10,11 @@ import heroVideo from '../../../assets/hero video.webm';
 import promoVideo from '../../../assets/video.webm';
 import restaurantSectionBackground from '../../../assets/For_restraunt_bg.webp';
 import howLoopBackground from '../../../assets/how_it_works_bg.webp';
+import whyChooseBackground from '../../../assets/why_choose_bg.webp';
+import campaignsVideo from '../../../assets/Why choose Repeato/Repeato_Engaging_Campaigns.webm';
+import rewardsVideo from '../../../assets/Why choose Repeato/Repeato_Reward_Every_Order.webm';
+import insightsVideo from '../../../assets/Why choose Repeato/Repeato_Real_Time_Insights.webm';
+import growthVideo from '../../../assets/Why choose Repeato/Repeato_Grow_Revenue.webm';
 import './HowSection.css';
 
 const primaryNavigationLinks = PUBLIC_SECTION_LINKS.filter((section) => section.id !== 'demo');
@@ -56,7 +61,7 @@ export default function Landing() {
 
   return (
     <div className="bg-white">
-      <header id="top" className="absolute inset-x-0 top-0 z-20 px-4 pt-4 text-white sm:px-6 lg:px-8">
+      <header id="top" className="fixed inset-x-0 top-0 z-20 px-4 pt-4 text-white sm:px-6 md:absolute lg:px-8">
         <div className="relative mx-auto flex h-16 max-w-7xl items-center justify-between rounded-2xl border border-white/15 bg-black/35 px-4 shadow-lg shadow-black/10 backdrop-blur-xl sm:px-6">
           <Logo dark className="shrink-0" />
           <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 md:flex">
@@ -116,9 +121,9 @@ export default function Landing() {
       </header>
 
       {/* Hero */}
-      <section className="relative isolate flex min-h-[560px] items-center overflow-hidden bg-ink px-4 py-20 text-white sm:min-h-[640px] md:min-h-screen">
+      <section className="relative isolate flex aspect-video min-h-0 items-center overflow-hidden bg-ink px-0 py-0 text-white md:aspect-auto md:min-h-screen md:px-4 md:py-20">
         <video
-          className="absolute inset-0 z-0 h-full w-full object-cover"
+          className="absolute inset-0 z-0 h-full w-full object-contain md:object-cover"
           src={heroVideo}
           autoPlay
           muted
@@ -132,22 +137,40 @@ export default function Landing() {
       </section>
 
       {/* Why */}
-      <section id="features" className="mx-auto max-w-6xl px-4 py-16">
-        <h2 className="text-center text-3xl font-extrabold tracking-tight">Why choose Repeato?</h2>
-        <p className="mt-2 text-center text-muted">A complete loyalty, ordering and retention platform for modern food businesses.</p>
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            [Megaphone, 'Engaging campaigns', 'Offers, double-coin days, win-back and birthday rewards.'],
-            [Gift, 'Reward every order', 'Coins, stamp cards, scratch cards and cashback.'],
-            [BarChart3, 'Real-time insights', 'Revenue, repeat rate and campaign ROI at a glance.'],
-            [TrendingUp, 'Grow revenue', 'Customers come back 2.4× more often.'],
-          ].map(([I, t, d]) => (
-            <div key={t} className="card p-6 text-center">
-              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-brand-50 text-brand-500"><I /></span>
-              <h3 className="mt-4 font-bold">{t}</h3>
-              <p className="mt-1 text-sm text-muted">{d}</p>
-            </div>
-          ))}
+      <section id="features" className="relative isolate overflow-hidden py-16">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45" style={{ backgroundImage: `url(${whyChooseBackground})` }} />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/35" />
+        <div className="relative mx-auto max-w-6xl px-4">
+          <h2 className="text-center text-3xl font-extrabold tracking-tight">Why choose Repeato?</h2>
+          <p className="mt-2 text-center text-muted">A complete loyalty, ordering and retention platform for modern food businesses.</p>
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              ['Engaging campaigns', 'Offers, double-coin days, win-back and birthday rewards.', campaignsVideo],
+              ['Reward every order', 'Coins, stamp cards, scratch cards and cashback.', rewardsVideo],
+              ['Real-time insights', 'Revenue, repeat rate and campaign ROI at a glance.', insightsVideo],
+              ['Grow revenue', 'Customers come back 2.4× more often.', growthVideo],
+            ].map(([title, description, video]) => (
+              <article key={title} className="card overflow-hidden text-center">
+                <video
+                  className="block aspect-video w-full bg-ink object-cover"
+                  src={video}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  disablePictureInPicture
+                  controlsList="nopic"
+                  preload="metadata"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                />
+                <div className="p-5">
+                  <h3 className="font-bold">{title}</h3>
+                  <p className="mt-1 text-sm text-muted">{description}</p>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       </section>
 

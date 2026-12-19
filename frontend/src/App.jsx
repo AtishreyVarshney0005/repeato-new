@@ -95,7 +95,7 @@ function RequireAdmin({ children }) {
       if (!active) return;
       if (result.error || result.user?.role !== 'admin' || result.user.id !== currentUser?.id) {
         logout();
-        setError(result.error || 'This account does not have administrator access.');
+        setError(result.error || "This account isn't an administrator. Sign in with an administrator account or continue to user login.");
         setStatus('login');
         return;
       }

@@ -486,7 +486,7 @@ export function StoreProvider({ children }) {
         body: JSON.stringify({ email, password }),
       });
       if (!result?.user || result.user.role !== 'admin' || !result.token) {
-        return { error: 'This account does not have administrator access.' };
+        return { error: "This account isn't an administrator. Sign in with an administrator account or continue to user login." };
       }
       const user = activateApiSession(result.user, result.token);
       return { user };

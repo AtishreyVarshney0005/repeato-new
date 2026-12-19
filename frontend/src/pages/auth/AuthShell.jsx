@@ -117,7 +117,55 @@ function SignupAuthShell({ children, restaurantMode }) {
   );
 }
 
+function AdminLoginAuthShell({ children }) {
+  const loyaltyStats = [
+    ['+60', 'coins / order'],
+    ['5/5', 'stamp card'],
+    ['5%', 'cashback'],
+  ];
+
+  return (
+    <div className="relative isolate flex min-h-screen items-start justify-center overflow-hidden bg-[#fff8f1] md:items-center md:p-6">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35" style={{ backgroundImage: `url(${restaurantSignupBackground})` }} />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/25" />
+      <div className="relative z-10 mx-auto grid min-h-screen w-full max-w-6xl overflow-hidden bg-white shadow-[0_32px_100px_-44px_rgba(234,88,12,0.5)] md:min-h-[640px] md:grid-cols-2 md:rounded-[2rem]">
+        <div className="flex flex-col px-6 py-7 sm:px-10 md:px-8 lg:px-12">
+          <Link to="/"><Logo /></Link>
+          <div className="flex flex-1 flex-col justify-center py-8">{children}</div>
+        </div>
+        <div className="relative flex min-h-[380px] flex-col overflow-hidden bg-[#17110f] text-white md:min-h-[640px]">
+          <img src={restaurantImage} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_58%]" />
+          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-br from-black/85 via-black/35 to-orange-500/55" />
+          <div aria-hidden="true" className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-gradient-to-br from-amber-300 via-orange-500 to-orange-600 opacity-90" />
+          <div aria-hidden="true" className="absolute -bottom-24 -left-12 h-52 w-[140%] rotate-[-10deg] rounded-[50%] bg-gradient-to-r from-amber-400 via-orange-500 to-orange-600" />
+
+          <div className="relative z-10 flex flex-1 flex-col justify-between gap-6 p-7 sm:p-10 lg:p-12">
+            <div>
+              <h2 className="font-logo text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+                Loyalty
+                <span className="block bg-gradient-to-r from-amber-300 via-orange-400 to-red-400 bg-clip-text text-transparent">that lasts!</span>
+              </h2>
+              <p className="mt-3 text-lg font-semibold text-white/90">Engage. Reward. Grow.</p>
+              <div aria-hidden="true" className="mt-3 h-1 w-36 -rotate-2 rounded-full bg-gradient-to-r from-amber-400 via-orange-500 to-transparent" />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 text-center sm:gap-3">
+              {loyaltyStats.map(([value, label]) => (
+                <div key={label} className="rounded-2xl border border-white/10 bg-black/35 px-2 py-3.5 text-xs text-white/90 backdrop-blur-sm">
+                  <b className="block text-lg leading-tight text-white">{value}</b>
+                  {label}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AuthShell({ children, variant = 'default' }) {
+  if (variant === 'admin-login') return <AdminLoginAuthShell>{children}</AdminLoginAuthShell>;
   if (variant === 'login') return <LoginAuthShell>{children}</LoginAuthShell>;
   if (variant === 'restaurant-login') return <LoginAuthShell restaurantMode>{children}</LoginAuthShell>;
   if (variant === 'restaurant-signup') return <SignupAuthShell restaurantMode>{children}</SignupAuthShell>;
