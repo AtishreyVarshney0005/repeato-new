@@ -61,7 +61,7 @@ export default function Landing() {
 
   return (
     <div className="bg-white">
-      <header id="top" className="absolute inset-x-0 top-0 z-20 px-4 pt-4 text-white sm:px-6 lg:px-8">
+      <header id="top" className="absolute inset-x-0 top-0 z-20 px-4 pt-2 text-white sm:px-6 sm:pt-4 lg:px-8">
         <div className="relative mx-auto flex h-16 max-w-7xl items-center justify-between rounded-2xl border border-white/15 bg-black/35 px-4 shadow-lg shadow-black/10 backdrop-blur-xl sm:px-6">
           <Logo dark className="shrink-0" />
           <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 md:flex">
