@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin } from 'lucide-react';
 import { Logo } from './ui/index.jsx';
+import DeferredVideo from './DeferredVideo.jsx';
 import { useStore } from '../context/StoreContext.jsx';
 import { HOME_FOR, PUBLIC_SECTION_LINKS, scrollToPublicSection } from '../lib/navigation.js';
 import cabbageImage from '../../assets/ingredient-cabbage.webp';
@@ -43,6 +45,7 @@ function LinkedInMark() {
 }
 
 export default function Footer() {
+  const footerRef = useRef(null);
   const { currentUser, authStatus } = useStore();
   const cta = currentUser ? HOME_FOR[currentUser.role] : authStatus === 'checking' ? '/app' : '/signup';
   const footerSections = [
@@ -69,18 +72,44 @@ export default function Footer() {
     },
   ];
 
+  useEffect(() => {
+    const footer = footerRef.current;
+    if (!footer) return undefined;
+    if (!('IntersectionObserver' in window)) {
+      footer.classList.add('is-animating');
+      return () => footer.classList.remove('is-animating');
+    }
+
+    let isVisible = false;
+    const updateAnimation = () => {
+      footer.classList.toggle('is-animating', isVisible && !document.hidden);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      isVisible = entry.isIntersecting;
+      updateAnimation();
+    }, { rootMargin: '100px 0px' });
+    const handleVisibilityChange = () => updateAnimation();
+
+    observer.observe(footer);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
   return (
-    <footer className="repeato-footer">
+    <footer ref={footerRef} className="repeato-footer">
       <div className="footer-vegetable-layer" aria-hidden="true">
         {fallingVegetables.map((vegetable) => (
           <span className={`footer-vegetable ${vegetable.className}`} key={vegetable.name}>
-            <img src={vegetable.image} alt="" draggable="false" decoding="async" />
+            <img src={vegetable.image} alt="" draggable="false" decoding="async" loading="lazy" />
           </span>
         ))}
       </div>
       <div className="footer-video-accent" aria-hidden="true" />
       <div className="footer-video-wrap">
-        <video
+        <DeferredVideo
           className="footer-video"
           src={footerVideo}
           autoPlay
@@ -89,11 +118,10 @@ export default function Footer() {
           playsInline
           disablePictureInPicture
           controlsList="nopic"
-          preload="metadata"
           aria-label="Repeato footer video"
         >
           Your browser does not support the video tag.
-        </video>
+        </DeferredVideo>
       </div>
       <div className="footer-container">
         <div className="footer-brand">

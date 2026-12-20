@@ -1,7 +1,8 @@
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Star, RotateCcw, Printer, Coins, Wallet, Gift, MapPin, Armchair, ShoppingBag, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Armchair, BadgeCheck, CalendarDays, Check, ChefHat, CircleCheck, Coins, Flag, Gift, MapPin, Phone, Printer, RotateCcw, ShoppingBag, Star, Store, Truck, Wallet, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, StatusBadge, VegMark, cx } from '../../components/ui/index.jsx';
+import { Cover, getRestaurantImage } from '../../components/RestaurantBits.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import { inr, dateTime, MODE_LABEL, PAY_LABEL, ORDER_STATUS } from '../../lib/format.js';
 import { useReorder } from './useReorder.js';
@@ -19,37 +20,58 @@ export default function OrderDetail() {
   const flow = o.mode === 'delivery' ? ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery', 'completed'] : ['placed', 'accepted', 'preparing', 'ready', 'completed'];
   const idx = flow.indexOf(o.status);
   const ModeIcon = o.mode === 'dine-in' ? Armchair : o.mode === 'delivery' ? MapPin : ShoppingBag;
+  const stepIcons = { placed: CircleCheck, accepted: Store, preparing: ChefHat, ready: Check, out_for_delivery: Truck, completed: Flag };
+  const heroImage = getRestaurantImage(r);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <button onClick={() => nav(-1)} className="flex items-center gap-1 text-sm font-semibold text-muted print:hidden"><ArrowLeft size={16} /> Back</button>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Order #{o.id}</h1>
-          <p className="text-sm text-muted">{dateTime(o.createdAt)}</p>
+    <div className="mx-auto w-full max-w-none space-y-4 pb-8">
+      <section className="relative isolate overflow-hidden rounded-[26px] border border-orange-100 bg-gradient-to-br from-[#fffaf6] via-[#fff3e5] to-[#ffd9b1] shadow-[0_12px_30px_rgba(154,79,24,0.10)]">
+        {heroImage && <img src={heroImage} alt="" className="pointer-events-none absolute inset-y-0 right-0 h-full w-[62%] object-cover object-center opacity-75 mix-blend-multiply sm:w-[55%]" />}
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-[#fff8f1] via-[#fff8f1]/90 to-[#fff3e5]/15" />
+        <div className="relative z-10 p-4 sm:p-6">
+          <button onClick={() => nav(-1)} className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-white/80 px-3 py-1.5 text-sm font-semibold text-ink shadow-sm transition hover:bg-white print:hidden">
+            <ArrowLeft size={16} /> Back
+          </button>
+          <div className="mt-3">
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#171513] sm:text-3xl">Order #{o.id}</h1>
+            <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-gray-700"><CalendarDays size={15} className="text-brand-600" />{dateTime(o.createdAt)}</p>
+          </div>
         </div>
-        <StatusBadge status={o.status} />
-      </div>
+      </section>
 
-      {o.status !== 'cancelled' && (
-        <Card className="p-4 sm:p-5">
-          <div className="flex items-start">
-            {flow.map((s, i) => (
-              <div key={s} className="flex flex-1 flex-col items-center text-center">
-                <div className="flex w-full items-center">
-                  <span className={cx('h-0.5 flex-1', i === 0 ? 'opacity-0' : i <= idx ? 'bg-brand-500' : 'bg-gray-200')} />
-                  <span className={cx('grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-bold', i <= idx ? 'bg-brand-500 text-white' : 'bg-gray-100 text-gray-400', i === idx && o.status !== 'completed' && 'ring-4 ring-brand-100')}>
-                    {i < idx || o.status === 'completed' ? <Check size={15} /> : i + 1}
-                  </span>
-                  <span className={cx('h-0.5 flex-1', i === flow.length - 1 ? 'opacity-0' : i < idx ? 'bg-brand-500' : 'bg-gray-200')} />
-                </div>
-                <span className={cx('mt-1.5 text-[10px] font-semibold sm:text-xs', i <= idx ? 'text-ink' : 'text-muted')}>{ORDER_STATUS[s].label}</span>
-              </div>
-            ))}
+      {o.status !== 'cancelled' ? (
+        <Card className="overflow-hidden rounded-[24px] border border-orange-100/80 bg-white/95 p-4 shadow-[0_10px_28px_rgba(74,49,28,0.07)] sm:p-6">
+          <div className="overflow-x-auto">
+            <div className="flex min-w-[560px] items-start" aria-label="Order progress">
+              {flow.map((step, i) => {
+                const StepIcon = stepIcons[step];
+                const complete = i < idx || o.status === 'completed';
+                const current = i === idx && o.status !== 'completed';
+                return (
+                  <div key={step} className="flex flex-1 flex-col items-center text-center">
+                    <div className="flex w-full items-center">
+                      <span className={cx('h-1 flex-1 rounded-full', i === 0 ? 'opacity-0' : i <= idx ? 'bg-orange-500' : 'bg-gray-200')} />
+                      <span className={cx(
+                        'grid h-11 w-11 shrink-0 place-items-center rounded-full transition',
+                        complete || current ? 'bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/25' : 'bg-gray-100 text-gray-400',
+                        current && 'ring-4 ring-orange-100',
+                      )}>
+                        {complete && o.status !== 'completed' ? <Check size={19} /> : <StepIcon size={19} />}
+                      </span>
+                      <span className={cx('h-1 flex-1 rounded-full', i === flow.length - 1 ? 'opacity-0' : i < idx ? 'bg-orange-500' : 'bg-gray-200')} />
+                    </div>
+                    <span className={cx('mt-2 text-xs font-bold sm:text-sm', complete || current ? 'text-brand-700' : 'text-gray-500')}>
+                      {ORDER_STATUS[step].label}
+                    </span>
+                    {i === 0 && <span className="mt-0.5 text-[10px] text-gray-500 sm:text-xs">{dateTime(o.createdAt)}</span>}
+                  </div>
+                );
+              })}
+            </div>
           </div>
           {o.status === 'placed' && (
-            <div className="mt-4 flex items-center justify-between rounded-xl bg-canvas p-3 text-sm print:hidden">
-              <span className="text-muted">Waiting for {r.name} to accept…</span>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-100 bg-orange-50/70 p-3 text-sm print:hidden">
+              <span className="text-gray-600">Waiting for {r?.name || 'the restaurant'} to accept…</span>
               <Button size="sm" variant="outline" icon={X} onClick={async () => {
                 const result = await updateOrderStatus(o.id, 'cancelled');
                 if (result.error) return toast(result.error, 'error');
@@ -58,64 +80,109 @@ export default function OrderDetail() {
             </div>
           )}
         </Card>
+      ) : (
+        <Card className="flex items-center gap-3 rounded-[24px] border border-red-100 bg-red-50/80 p-4">
+          <StatusBadge status={o.status} />
+          <span className="text-sm text-red-800">This order was cancelled.</span>
+        </Card>
       )}
 
-      <div className="grid gap-4 md:grid-cols-[1fr_300px]">
-        <Card className="p-4 sm:p-5">
-          <div className="flex items-center gap-3 border-b pb-4">
-            <span className="grid h-12 w-12 place-items-center rounded-xl bg-canvas text-2xl">{r.emoji}</span>
-            <div className="flex-1">
-              <Link to={`/app/r/${r.id}`} className="font-bold hover:text-brand-600">{r.name}</Link>
-              <div className="text-xs text-muted">{r.address}</div>
-              <div className="text-[11px] text-muted">GSTIN {r.settings.gstin || '—'} · FSSAI {r.settings.fssai || '—'}</div>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,.9fr)]">
+        <Card className="rounded-[24px] border border-orange-100/80 bg-white/95 p-4 shadow-[0_10px_28px_rgba(74,49,28,0.07)] sm:p-5">
+          <div className="flex items-center gap-3 border-b border-orange-100 pb-4">
+            <span className="h-[68px] w-[76px] shrink-0 overflow-hidden rounded-2xl bg-orange-50">
+              {r ? <Cover restaurant={r} className="h-full w-full" /> : <span className="grid h-full place-items-center text-3xl">🍽️</span>}
+            </span>
+            <div className="min-w-0 flex-1">
+              {r ? <Link to={`/app/r/${r.id}`} className="inline-flex items-center gap-1.5 truncate font-extrabold text-[#171513] hover:text-brand-600">{r.name}<BadgeCheck size={17} className="shrink-0 fill-emerald-500 text-white" /></Link> : <div className="font-extrabold">{o.restaurantName}</div>}
+              <div className="mt-1 flex items-center gap-1 text-xs text-gray-600"><MapPin size={13} className="shrink-0 text-brand-500" />{r?.area || r?.address || 'Restaurant'}</div>
+              <div className="mt-1 truncate text-[11px] text-gray-500">GSTIN {r?.settings?.gstin || '—'} · FSSAI {r?.settings?.fssai || '—'}</div>
             </div>
           </div>
-          <div className="flex items-center gap-2 py-3 text-sm"><ModeIcon size={16} className="text-brand-500" />{MODE_LABEL[o.mode]}{o.table && ` · Table ${o.table}`}{o.address && ` · ${o.address}`}</div>
-          <div className="space-y-2 border-y py-3">
-            {o.items.map((it) => (
-              <div key={it.itemId} className="flex items-center gap-2 text-sm"><VegMark veg={it.veg} /><span className="flex-1">{it.qty}× {it.name}</span><span>{inr(it.qty * it.price)}</span></div>
-            ))}
-            {o.note && <p className="text-xs italic text-muted">Note: {o.note}</p>}
+
+          <div className="flex items-center gap-2 py-3 text-sm text-gray-600">
+            <ModeIcon size={16} className="shrink-0 text-brand-500" />
+            {MODE_LABEL[o.mode]}{o.table && ` · Table ${o.table}`}{o.address && ` · ${o.address}`}
           </div>
-          <div className="pt-3"><BillSummary bill={o.bill} mode={o.mode} gstin={r.settings.gstin} /></div>
-          <div className="mt-3 flex items-center justify-between rounded-xl bg-canvas p-3 text-xs">
+
+          <div className="divide-y divide-orange-100 border-y border-orange-100">
+            {o.items.map((item) => {
+              const menuItem = db.menuItems.find((entry) => entry.id === item.itemId);
+              return (
+                <div key={item.itemId} className="flex items-center gap-3 py-3">
+                  <span className="grid h-[58px] w-[76px] shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-orange-50 to-amber-100">
+                    {menuItem?.image
+                      ? <img src={menuItem.image} alt="" className="h-full w-full object-cover" />
+                      : <span className="text-2xl">{item.emoji || menuItem?.emoji || '🍽️'}</span>}
+                  </span>
+                  <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                    <VegMark veg={item.veg} />
+                    <span className="truncate font-semibold">{item.qty} × {item.name}</span>
+                  </span>
+                  <span className="shrink-0 text-sm font-bold">{inr(item.qty * item.price)}</span>
+                </div>
+              );
+            })}
+          </div>
+          {o.note && <p className="mt-3 rounded-xl bg-orange-50/70 p-3 text-xs italic text-gray-600">Note: {o.note}</p>}
+
+          <div className="mt-4 rounded-2xl bg-[#fffaf6] p-3.5 sm:p-4">
+            <BillSummary bill={o.bill} mode={o.mode} gstin={r?.settings?.gstin} />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-orange-100 bg-white p-3 text-xs">
             <span>Paid via <b>{PAY_LABEL[o.payment.method]}</b>{o.payment.txnId && ` · ${o.payment.txnId}`}</span>
             <span className={cx('font-bold capitalize', o.payment.status === 'paid' ? 'text-emerald-600' : 'text-amber-600')}>{o.payment.status}</span>
           </div>
         </Card>
 
-        <div className="space-y-4">
+        <aside className="space-y-4">
           {o.rewards && o.status !== 'cancelled' && (
-            <Card className="p-4">
-              <h3 className="mb-3 font-bold">Rewards earned</h3>
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center gap-2"><Coins size={16} className="text-brand-500" /> +{o.rewards.coins} coins</div>
-                {o.rewards.cashback > 0 && <div className="flex items-center gap-2"><Wallet size={16} className="text-emerald-600" /> {inr(o.rewards.cashback)} cashback</div>}
-                {o.rewards.stamp && <div className="flex items-center gap-2"><Gift size={16} className="text-violet-600" /> 1 stamp {o.rewards.coupon && `· unlocked ${o.rewards.coupon}`}</div>}
+            <Card className="relative isolate overflow-hidden rounded-[24px] border border-orange-100 bg-gradient-to-br from-[#fff8eb] via-white to-[#ffeddc] p-4 shadow-[0_10px_28px_rgba(74,49,28,0.07)] sm:p-5">
+              <div aria-hidden="true" className="absolute -right-7 -top-8 h-28 w-28 rounded-full bg-amber-200/50 blur-2xl" />
+              <div className="relative flex items-center gap-3">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-100 text-amber-600"><Gift size={25} /></span>
+                <div className="min-w-0">
+                  <h2 className="font-extrabold text-[#171513]">Rewards Earned</h2>
+                  <p className="mt-1 text-xl font-extrabold text-[#171513]">+{o.rewards.coins || 0} coins</p>
+                  <p className="text-xs text-gray-600">with this order</p>
+                </div>
+                <Coins size={42} className="ml-auto shrink-0 text-amber-500" />
               </div>
+              {o.rewards.cashback > 0 && <div className="mt-3 flex items-center gap-2 text-sm text-emerald-700"><Wallet size={16} />{inr(o.rewards.cashback)} cashback</div>}
+              {o.rewards.stamp && <div className="mt-2 flex items-center gap-2 text-sm text-violet-700"><Gift size={16} />1 stamp {o.rewards.coupon && `· unlocked ${o.rewards.coupon}`}</div>}
             </Card>
           )}
-          {o.status === 'completed' && (
-            <Card className="p-4 print:hidden">
-              <h3 className="font-bold">{o.rating ? 'Your rating' : 'Rate your experience'}</h3>
-              <div className="mt-2 flex gap-1">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} onClick={async () => {
-                    const result = await rateOrder(o.id, n);
-                    if (result.error) return toast(result.error, 'error');
-                    toast('Thanks for the feedback!');
-                  }} aria-label={`${n} stars`}>
-                    <Star size={28} className={n <= (o.rating || 0) ? 'fill-amber-400 text-amber-400' : 'text-gray-300'} />
-                  </button>
-                ))}
+
+          <Card className="rounded-[24px] border border-orange-100/80 bg-white/95 p-4 shadow-[0_8px_24px_rgba(74,49,28,0.06)] sm:p-5 print:hidden">
+            <h2 className="font-extrabold text-[#171513]">{o.rating ? 'Your rating' : 'Need Help?'}</h2>
+            {o.status === 'completed' ? (
+              <>
+                <p className="mt-1 text-xs text-gray-600">Rate your experience</p>
+                <div className="mt-2 flex gap-1">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button key={n} onClick={async () => {
+                      const result = await rateOrder(o.id, n);
+                      if (result.error) return toast(result.error, 'error');
+                      toast('Thanks for the feedback!');
+                    }} aria-label={`${n} stars`}>
+                      <Star size={25} className={n <= (o.rating || 0) ? 'fill-amber-400 text-amber-400' : 'text-gray-300'} />
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <span className="text-xs text-gray-600">Questions about your order?</span>
+                {r?.phone && <a href={`tel:${r.phone}`} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-orange-300 px-3 text-xs font-bold text-brand-600 transition hover:bg-orange-50"><Phone size={14} />Call restaurant</a>}
               </div>
-            </Card>
-          )}
+            )}
+          </Card>
+
           <div className="grid gap-2 print:hidden">
             {o.status === 'completed' && <Button icon={RotateCcw} onClick={() => reorder(o)}>Reorder</Button>}
             <Button variant="outline" icon={Printer} onClick={() => window.print()}>Download invoice</Button>
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   );

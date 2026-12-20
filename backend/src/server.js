@@ -16,6 +16,40 @@ const id = () => crypto.randomUUID();
 const json = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const userFields = 'id, name, email, phone, role, status, wallet, created_at';
+const orderConfirmation = (order, items) => ({
+  id: order.id,
+  userId: order.user_id,
+  restaurantId: order.restaurant_id,
+  mode: order.mode,
+  note: order.note,
+  status: order.status,
+  rating: order.rating,
+  createdAt: new Date(order.created_at).getTime(),
+  items: items.map((item) => ({
+    itemId: item.menu_item_id,
+    name: item.name,
+    emoji: item.emoji,
+    qty: Number(item.quantity),
+    price: Number(item.unit_price),
+    veg: Boolean(item.veg),
+  })),
+  bill: {
+    itemTotal: Number(order.item_total),
+    couponDiscount: Number(order.coupon_discount),
+    serviceCharge: Number(order.service_charge),
+    packaging: Number(order.packaging),
+    delivery: Number(order.delivery_fee),
+    gst: Number(order.gst),
+    gstRate: Number(order.gst_rate),
+    platformFee: Number(order.platform_fee),
+    coinsRedeemed: Number(order.coins_redeemed),
+    walletUsed: Number(order.wallet_used),
+    total: Number(order.total),
+    payable: Number(order.payable),
+  },
+  payment: { method: order.payment_method, status: order.payment_status, txnId: order.transaction_id },
+  rewards: json(order.rewards),
+});
 
 app.disable('x-powered-by');
 app.use(helmet());
@@ -25,13 +59,21 @@ const frontendOrigins = new Set(
     .map((origin) => origin.trim())
     .filter(Boolean),
 );
-if (process.env.NODE_ENV !== 'production') {
-  frontendOrigins.add('http://localhost:5173');
-  frontendOrigins.add('http://127.0.0.1:5173');
+function isLocalDevelopmentOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+  } catch {
+    return false;
+  }
 }
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || frontendOrigins.has(origin)) return callback(null, true);
+    if (
+      !origin
+      || frontendOrigins.has(origin)
+      || (process.env.NODE_ENV !== 'production' && isLocalDevelopmentOrigin(origin))
+    ) return callback(null, true);
     return callback(new Error('Origin is not allowed by CORS'));
   },
   credentials: true,
@@ -325,7 +367,7 @@ app.get('/api/restaurants/:restaurantId/menu', asyncRoute(async (req, res) => {
   const [restaurants] = await pool.execute('SELECT id, status FROM restaurants WHERE id = ? LIMIT 1', [req.params.restaurantId]);
   if (!restaurants.length || restaurants[0].status !== 'active') throw fail(404, 'Restaurant not found');
   const [items] = await pool.execute(
-    `SELECT id, restaurant_id AS restaurantId, name, category, price, emoji, description AS \`desc\`, veg,
+    `SELECT id, restaurant_id AS restaurantId, name, category, price, emoji, description AS \`desc\`, image, veg,
             available, bestseller FROM menu_items WHERE restaurant_id = ? ORDER BY category, name`,
     [req.params.restaurantId],
   );
@@ -423,21 +465,21 @@ app.put('/api/restaurants/:restaurantId/menu/:itemId', requireAuth, requireRole(
   const schema = z.object({
     name: z.string().trim().min(1).max(160), category: z.string().trim().min(1).max(80),
     price: z.number().nonnegative().max(100000), emoji: z.string().max(20).default('🍽️'),
-    desc: z.string().max(1000).default(''), veg: z.boolean().default(true),
+    desc: z.string().max(1000).default(''), image: z.string().max(700000).default(''), veg: z.boolean().default(true),
     available: z.boolean().default(true), bestseller: z.boolean().default(false),
   }).strict();
   const item = validate(schema, req.body);
   const itemId = req.params.itemId === 'new' ? id() : req.params.itemId;
   await pool.execute(
-    `INSERT INTO menu_items (id, restaurant_id, name, category, price, emoji, description, veg, available, bestseller)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO menu_items (id, restaurant_id, name, category, price, emoji, description, image, veg, available, bestseller)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE name = VALUES(name), category = VALUES(category), price = VALUES(price),
-       emoji = VALUES(emoji), description = VALUES(description), veg = VALUES(veg),
+       emoji = VALUES(emoji), description = VALUES(description), image = VALUES(image), veg = VALUES(veg),
        available = VALUES(available), bestseller = VALUES(bestseller)`,
-    [itemId, req.params.restaurantId, item.name, item.category, item.price, item.emoji, item.desc, item.veg, item.available, item.bestseller],
+    [itemId, req.params.restaurantId, item.name, item.category, item.price, item.emoji, item.desc, item.image || null, item.veg, item.available, item.bestseller],
   );
   await writeAudit(pool, req.user.id, 'menu.item.upsert', itemId);
-  res.status(req.params.itemId === 'new' ? 201 : 200).json({ item: { id: itemId, restaurantId: req.params.restaurantId, ...item } });
+  res.status(req.params.itemId === 'new' ? 201 : 200).json({ item: { id: itemId, restaurantId: req.params.restaurantId, ...item, image: item.image || '' } });
 }));
 
 app.delete('/api/restaurants/:restaurantId/menu/:itemId', requireAuth, requireRole('restaurant', 'admin'), asyncRoute(async (req, res) => {
@@ -664,6 +706,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
   const schema = z.object({
     restaurantId: z.string().uuid(),
     lines: z.array(z.object({ itemId: z.string().uuid(), qty: z.number().int().min(1).max(50) })).min(1).max(50),
+    requestId: z.string().uuid(),
     mode: z.literal('takeaway'),
     table: z.string().max(30).optional(),
     address: z.string().max(500).optional(),
@@ -674,15 +717,27 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
     paymentMethod: z.literal('cash').default('cash'),
   });
   const input = validate(schema, req.body);
+  const { requestId, ...requestData } = input;
+  const requestHash = crypto.createHash('sha256').update(JSON.stringify(requestData)).digest('hex');
 
   const connection = await pool.getConnection();
-  let orderId;
-  let paymentStatus;
+  let responseOrder;
   try {
     await connection.beginTransaction();
     const [restaurantRows] = await connection.execute('SELECT id, owner_id, status, settings FROM restaurants WHERE id = ? FOR UPDATE', [input.restaurantId]);
     const restaurant = restaurantRows[0];
     if (!restaurant || restaurant.status !== 'active') throw fail(404, 'Restaurant is not available');
+    const [existingOrders] = await connection.execute(
+      'SELECT * FROM orders WHERE user_id = ? AND idempotency_key = ? FOR UPDATE',
+      [req.user.id, requestId],
+    );
+    if (existingOrders.length) {
+      const existingOrder = existingOrders[0];
+      if (existingOrder.idempotency_hash !== requestHash) throw fail(409, 'This order request was already used with different details.');
+      const [existingItems] = await connection.execute('SELECT * FROM order_items WHERE order_id = ?', [existingOrder.id]);
+      await connection.commit();
+      return res.status(200).json({ order: orderConfirmation(existingOrder, existingItems) });
+    }
     const settings = json(restaurant.settings);
     const [platformRows] = await connection.execute("SELECT settings FROM platform_settings WHERE id = 'main'");
     const platform = platformRows[0] ? json(platformRows[0].settings) : { platformFee: 0, coinValue: 1, onlineCashbackPct: 0, onlineCashbackCap: 0 };
@@ -746,15 +801,15 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
       throw fail(400, 'Wallet balance does not cover the remaining amount');
     }
 
-    orderId = `RP${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
-    paymentStatus = payable === 0 ? 'paid' : 'pending';
+    const orderId = `RP${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
+    const paymentStatus = payable === 0 ? 'paid' : 'pending';
     await connection.execute(
       `INSERT INTO orders
-       (id, user_id, restaurant_id, mode, table_number, delivery_address, note, status, payment_method, payment_status,
+       (id, user_id, restaurant_id, idempotency_key, idempotency_hash, mode, table_number, delivery_address, note, status, payment_method, payment_status,
         item_total, coupon_id, coupon_discount, service_charge, packaging, delivery_fee, gst, gst_rate, platform_fee,
         coins_redeemed, wallet_used, total, payable, rewards)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [orderId, req.user.id, input.restaurantId, input.mode, input.table || null, input.address || null, input.note || null,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [orderId, req.user.id, input.restaurantId, requestId, requestHash, input.mode, input.table || null, input.address || null, input.note || null,
         input.paymentMethod, paymentStatus, itemTotal, coupon?.id || null, couponDiscount, serviceCharge, packaging,
         deliveryFee, gst, gstRate, platformFee, coinsRedeemed, walletUsed, total, payable, JSON.stringify({ coins: 0, cashback: 0 })],
     );
@@ -780,14 +835,60 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
       );
     }
     await writeAudit(connection, req.user.id, 'order.create', orderId);
+    responseOrder = {
+      id: orderId,
+      userId: req.user.id,
+      restaurantId: input.restaurantId,
+      mode: input.mode,
+      note: input.note || null,
+      status: 'placed',
+      rating: null,
+      createdAt: Date.now(),
+      items: lines.map(({ item, qty, price }) => ({
+        itemId: item.id,
+        name: item.name,
+        emoji: item.emoji,
+        qty,
+        price,
+        veg: Boolean(item.veg),
+      })),
+      bill: {
+        itemTotal,
+        couponDiscount,
+        serviceCharge,
+        packaging,
+        delivery: deliveryFee,
+        gst,
+        gstRate,
+        platformFee,
+        coinsRedeemed,
+        walletUsed,
+        total,
+        payable,
+      },
+      payment: { method: input.paymentMethod, status: paymentStatus, txnId: null },
+      rewards: { coins: 0, cashback: 0 },
+    };
     await connection.commit();
   } catch (error) {
     await connection.rollback();
+    if (error.code === 'ER_DUP_ENTRY') {
+      const [existingOrders] = await pool.execute(
+        'SELECT * FROM orders WHERE user_id = ? AND idempotency_key = ?',
+        [req.user.id, requestId],
+      );
+      if (existingOrders.length) {
+        const existingOrder = existingOrders[0];
+        if (existingOrder.idempotency_hash !== requestHash) throw fail(409, 'This order request was already used with different details.');
+        const [existingItems] = await pool.execute('SELECT * FROM order_items WHERE order_id = ?', [existingOrder.id]);
+        return res.status(200).json({ order: orderConfirmation(existingOrder, existingItems) });
+      }
+    }
     throw error;
   } finally {
     connection.release();
   }
-  res.status(201).json({ order: { id: orderId, status: 'placed', paymentStatus } });
+  res.status(201).json({ order: responseOrder });
 }));
 
 app.get('/api/orders/:orderId', requireAuth, asyncRoute(async (req, res) => {
@@ -1167,6 +1268,43 @@ app.get('/api/admin/restaurants/:restaurantId', requireAuth, requireRole('admin'
       campaigns,
     },
   });
+}));
+
+app.delete('/api/admin/restaurants/:restaurantId', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [restaurants] = await connection.execute(
+      'SELECT id, name FROM restaurants WHERE id = ? FOR UPDATE',
+      [req.params.restaurantId],
+    );
+    const restaurant = restaurants[0];
+    if (!restaurant) throw fail(404, 'Restaurant not found');
+
+    const [orders] = await connection.execute(
+      'SELECT COUNT(*) AS orderCount FROM orders WHERE restaurant_id = ?',
+      [restaurant.id],
+    );
+    if (Number(orders[0].orderCount) > 0) {
+      throw fail(409, 'This restaurant has order history and cannot be deleted. Suspend it instead.');
+    }
+
+    await connection.execute('DELETE FROM campaigns WHERE restaurant_id = ?', [restaurant.id]);
+    await connection.execute('DELETE FROM menu_items WHERE restaurant_id = ?', [restaurant.id]);
+    await connection.execute(
+      'UPDATE coupons SET active = FALSE, restaurant_id = NULL WHERE restaurant_id = ?',
+      [restaurant.id],
+    );
+    await writeAudit(connection, req.user.id, 'restaurant.delete', `${restaurant.name} (${restaurant.id})`);
+    await connection.execute('DELETE FROM restaurants WHERE id = ?', [restaurant.id]);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  res.status(204).end();
 }));
 
 app.patch('/api/admin/restaurants/:restaurantId/status', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {

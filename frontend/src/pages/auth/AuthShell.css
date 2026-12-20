@@ -2,7 +2,8 @@
   background:
     radial-gradient(circle at 12% 50%, rgb(255 122 0 / 11%), transparent 25%),
     radial-gradient(circle at 88% 16%, rgb(239 68 68 / 10%), transparent 22%),
-    linear-gradient(135deg, #fff8f1, #fff 48%, #fff6f2);
+    linear-gradient(135deg, rgb(255 248 241 / 88%), rgb(255 255 255 / 72%) 48%, rgb(255 246 242 / 88%)),
+    url('../../../assets/why_choose_bg.webp') center / cover fixed;
 }
 
 .login-auth-shell button {

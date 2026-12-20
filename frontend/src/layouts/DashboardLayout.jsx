@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext.jsx';
 import { Avatar, Logo, cx } from '../components/ui/index.jsx';
+import { getRestaurantImage } from '../components/RestaurantBits.jsx';
 import ImpersonationBar from './ImpersonationBar.jsx';
 
 const NAV = {
@@ -38,6 +39,7 @@ export default function DashboardLayout({ area }) {
   const navigate = useNavigate();
   const isAdmin = area === 'admin';
   const restaurant = area === 'restaurant' ? db.restaurants.find((r) => r.id === currentUser.restaurantId) : null;
+  const restaurantImage = isAdmin ? null : getRestaurantImage(restaurant);
   if (area === 'restaurant' && !restaurant) return <Navigate to="/restaurant/onboarding" replace />;
   const pendingOrders = area === 'restaurant' ? db.orders.filter((o) => o.restaurantId === restaurant.id && o.status === 'placed').length : 0;
   const pendingRestaurants = area === 'admin' ? db.restaurants.filter((r) => r.status === 'pending').length : 0;
@@ -62,8 +64,16 @@ export default function DashboardLayout({ area }) {
       'relative flex h-full flex-col text-gray-300',
       isAdmin
         ? 'w-56 overflow-hidden rounded-[26px] border border-white/[0.08] bg-gradient-to-b from-[#1b1715] via-[#131110] to-[#0d0c0b] shadow-[0_20px_60px_rgba(17,17,17,0.24)]'
-        : 'w-64 bg-ink',
-    )}>
+        : 'w-64 overflow-hidden bg-[#14110f]',
+    )}
+      style={!isAdmin ? {
+        ...(restaurantImage ? {
+          backgroundImage: `linear-gradient(to bottom, rgba(20, 17, 15, 0.98) 0%, rgba(20, 17, 15, 0.96) 58%, rgba(20, 17, 15, 0.25) 100%), url(${restaurantImage})`,
+        } : {}),
+        backgroundPosition: 'center bottom',
+        backgroundSize: 'cover',
+      } : undefined}
+    >
       {isAdmin && <>
         <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-20 h-64 w-64 rounded-full bg-brand-500/10 blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 -left-20 h-60 w-60 rounded-full bg-orange-600/10 blur-3xl" />
@@ -77,7 +87,9 @@ export default function DashboardLayout({ area }) {
       </div>
       {restaurant && (
         <div className="mx-3 mb-3 flex items-center gap-3 rounded-xl bg-white/5 p-3">
-          <span className="text-2xl">{restaurant.emoji}</span>
+          {restaurantImage
+            ? <img src={restaurantImage} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
+            : <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/10 text-2xl">{restaurant.emoji}</span>}
           <div className="min-w-0">
             <div className="truncate text-sm font-bold text-white">{restaurant.name}</div>
             <div className="text-xs capitalize">{restaurant.status === 'active' ? '🟢 Live' : `🟡 ${restaurant.status}`}</div>
@@ -121,7 +133,7 @@ export default function DashboardLayout({ area }) {
   );
 
   return (
-    <div className={`min-h-screen ${isAdmin ? 'bg-[#fffaf6]' : 'bg-canvas'}`}>
+    <div className="app-page-backdrop min-h-screen">
       <ImpersonationBar />
       <div className="flex">
         <div className={`sticky top-0 hidden h-screen shrink-0 lg:block ${isAdmin ? 'w-60' : 'w-64'}`}>

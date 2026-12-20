@@ -5,10 +5,11 @@ Express REST API for the Repeato frontend. Requires Node.js 18+ and MySQL 8.0+.
 ## Setup
 
 1. Back up your database before applying schema changes. Run `database/schema.sql` in MySQL Workbench / the MySQL CLI. It creates missing tables and preserves existing rows.
-2. Copy `.env.example` to `.env`, then set the MySQL credentials, the exact deployed web origin in `FRONTEND_ORIGIN`, and a random `JWT_SECRET` of at least 32 characters. Development mode allows both `localhost:5173` and `127.0.0.1:5173`. If your MySQL server requires TLS, set `DB_SSL_CA` to its trusted CA certificate file path; do not enable unverified public-key retrieval.
-3. From this directory run `npm install`, then `npm run dev`.
-4. The API listens on `http://localhost:4000`; `GET /api/health` checks the database connection.
-5. To create or update the administrator, set `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`, then run `npm run admin:setup`. This explicitly promotes the configured email to admin and resets its password; the password is hashed before it is stored.
+2. For databases created before menu photos were supported, apply `database/migrations/001_add_menu_item_image.sql` once after backing up the database. For existing databases, apply `database/migrations/002_add_order_idempotency.sql` once to prevent duplicate order creation on retries.
+3. Copy `.env.example` to `.env`, then set the MySQL credentials, the exact deployed web origin in `FRONTEND_ORIGIN`, and a random `JWT_SECRET` of at least 32 characters. Development mode allows both `localhost:5173` and `127.0.0.1:5173`. If your MySQL server requires TLS, set `DB_SSL_CA` to its trusted CA certificate file path; do not enable unverified public-key retrieval.
+4. From this directory run `npm install`, then `npm run dev`.
+5. The API listens on `http://localhost:4000`; `GET /api/health` checks the database connection.
+6. To create or update the administrator, set `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`, then run `npm run admin:setup`. This explicitly promotes the configured email to admin and resets its password; the password is hashed before it is stored.
 
 ## Routes
 
@@ -49,7 +50,9 @@ Express REST API for the Repeato frontend. Requires Node.js 18+ and MySQL 8.0+.
 
 Send `Authorization: Bearer <token>` on protected routes. Signup/login return a `user` and a short-lived JWT `token`. Restaurant accounts must create a restaurant profile before managing its menu; new restaurants start as `pending`. Owners can save a compressed JPEG cover image in the restaurant settings through the profile update route.
 
-Order creation takes item IDs and quantities, not client prices or bill totals. The API reads current menu prices/settings, checks coupon/wallet/loyalty balances and stores the order in one SQL transaction. Customer orders are takeaway-only and cash is due at pickup; other modes and payment methods are rejected. Online gateway payments are **not** integrated.
+Restaurant owners can add, edit, mark available/sold out, and delete menu items through the menu API. Customers read those saved items from the public restaurant menu route. Menu photos are stored in the `menu_items.image` column; existing databases need the additive migration in Setup before using photo uploads.
+
+Order creation takes item IDs and quantities, not client prices or bill totals. The API reads current menu prices/settings, checks coupon/wallet/loyalty balances and stores the order in one SQL transaction. Customer orders are takeaway-only and cash is due at pickup; other modes and payment methods are rejected. Clients must include a stable `requestId` for retries; replaying the same request returns the saved order instead of creating a duplicate. Online gateway payments are **not** integrated.
 
 On eligible completed orders the API records loyalty coins, stamps, cashback and a customer notification in the same transaction. Cash orders are marked paid when completed; other payment types require a verified payment integration before they can be completed.
 

@@ -4,13 +4,17 @@ import { useStore, useLoyalty } from '../context/StoreContext.jsx';
 import { tierFor } from '../lib/pricing.js';
 import { cx } from './ui/index.jsx';
 
-export function Cover({ restaurant, className = '', big, fallbackImage }) {
-  const image = restaurant.coverImage || restaurant.settings?.coverImage || fallbackImage;
+export function getRestaurantImage(restaurant) {
+  return restaurant?.coverImage || restaurant?.settings?.coverImage || null;
+}
+
+export function Cover({ restaurant, className = '' }) {
+  const image = getRestaurantImage(restaurant);
   return (
     <div className={cx('relative grid place-items-center bg-gradient-to-br', restaurant.cover, className)}>
       {image
         ? <img src={image} alt={restaurant.name} className="absolute inset-0 h-full w-full object-cover" />
-        : <span className={big ? 'text-7xl drop-shadow-lg' : 'text-5xl drop-shadow'}>{restaurant.emoji}</span>}
+        : <span className="text-5xl drop-shadow" aria-hidden="true">{restaurant.emoji || '🍽️'}</span>}
     </div>
   );
 }

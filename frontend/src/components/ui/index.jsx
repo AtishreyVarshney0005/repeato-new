@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { X, TrendingUp, TrendingDown } from 'lucide-react';
 import { initials, ORDER_STATUS } from '../../lib/format.js';
-import logoImage from '../../../assets/logo.png';
+import logoImage from '../../../assets/logo-small.png';
 
 const cx = (...c) => c.filter(Boolean).join(' ');
 export { cx };
@@ -17,7 +17,7 @@ export function Logo({ dark = false, size = 'md', className = '' }) {
 }
 
 const variants = {
-  primary: 'bg-brand-500 text-white hover:bg-brand-600 shadow-sm shadow-brand-500/30',
+  primary: 'bg-brand-700 text-white hover:bg-brand-600 shadow-sm shadow-brand-500/30',
   secondary: 'bg-ink text-white hover:bg-ink-700',
   outline: 'border border-gray-300 bg-white text-ink hover:bg-gray-50',
   ghost: 'text-ink hover:bg-gray-100',

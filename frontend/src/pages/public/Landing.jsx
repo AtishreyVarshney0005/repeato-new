@@ -1,9 +1,8 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, ArrowDown, BarChart3, TrendingUp, Check, Coins, Store, Menu } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button, Logo } from '../../components/ui/index.jsx';
-import Footer from '../../components/Footer.jsx';
-import TravelStorySection from '../../components/TravelStorySection.jsx';
+import DeferredVideo from '../../components/DeferredVideo.jsx';
 import { useStore } from '../../context/StoreContext.jsx';
 import { HOME_FOR, PUBLIC_SECTION_LINKS, scrollToPublicSection } from '../../lib/navigation.js';
 import heroVideo from '../../../assets/hero video.webm';
@@ -18,6 +17,70 @@ import growthVideo from '../../../assets/Why choose Repeato/Repeato_Grow_Revenue
 import './HowSection.css';
 
 const primaryNavigationLinks = PUBLIC_SECTION_LINKS.filter((section) => section.id !== 'demo');
+const Footer = lazy(() => import('../../components/Footer.jsx'));
+const TravelStorySection = lazy(() => import('../../components/TravelStorySection.jsx'));
+
+function LoopStepSlideshow({ images }) {
+  const slideshowRef = useRef(null);
+  const [slideIndex, setSlideIndex] = useState(0);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+
+    let intervalId;
+    let isVisible = false;
+    const stop = () => {
+      window.clearInterval(intervalId);
+      intervalId = undefined;
+    };
+    const updatePlayback = () => {
+      if (isVisible && !document.hidden && !intervalId) {
+        intervalId = window.setInterval(() => {
+          setSlideIndex((index) => (index + 1) % images.length);
+        }, 2000);
+      } else if (!isVisible || document.hidden) {
+        stop();
+      }
+    };
+    const handleVisibilityChange = () => updatePlayback();
+    const observer = 'IntersectionObserver' in window
+      ? new IntersectionObserver(([entry]) => {
+        isVisible = entry.isIntersecting;
+        updatePlayback();
+      }, { rootMargin: '200px 0px' })
+      : null;
+
+    if (observer) {
+      observer.observe(slideshowRef.current);
+    } else {
+      isVisible = true;
+      updatePlayback();
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      stop();
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [images.length]);
+
+  return (
+    <div ref={slideshowRef} aria-hidden="true" className="how-step-slideshow relative mt-8 aspect-[16/10] overflow-hidden rounded-2xl bg-orange-50">
+      {images.map((image, imageIndex) => (
+        <img
+          key={image}
+          src={image}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${imageIndex === slideIndex ? 'opacity-100' : 'opacity-0'}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 const restaurantFeatures = [
   [Store, 'Your own menu, takeaway pricing and restaurant photos'],
   [Check, 'Your own GST rate and packaging charges'],
@@ -48,21 +111,21 @@ const loopSlideCount = loopStepImages[0].length;
 export default function Landing() {
   const { currentUser, authStatus } = useStore();
   const [mobileNav, setMobileNav] = useState(false);
-  const [loopSlideIndex, setLoopSlideIndex] = useState(0);
+  const [compactHero, setCompactHero] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const cta = currentUser ? HOME_FOR[currentUser.role] : authStatus === 'checking' ? '/app' : '/signup';
   const ctaLabel = currentUser || authStatus === 'checking' ? 'Open app' : 'Get Started';
 
   useEffect(() => {
-    const intervalId = window.setInterval(() => {
-      setLoopSlideIndex((slideIndex) => (slideIndex + 1) % loopSlideCount);
-    }, 2000);
-    return () => window.clearInterval(intervalId);
+    const media = window.matchMedia('(max-width: 767px)');
+    const update = () => setCompactHero(media.matches);
+    media.addEventListener?.('change', update);
+    return () => media.removeEventListener?.('change', update);
   }, []);
 
   return (
-    <div className="bg-white">
-      <header id="top" className="absolute inset-x-0 top-0 z-20 px-4 pt-2 text-white sm:px-6 sm:pt-4 lg:px-8">
-        <div className="relative mx-auto flex h-16 max-w-7xl items-center justify-between rounded-2xl border border-white/15 bg-black/35 px-4 shadow-lg shadow-black/10 backdrop-blur-xl sm:px-6">
+    <div className="app-page-backdrop">
+      <header id="top" className="absolute inset-x-0 top-0 z-20 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] text-white sm:px-6 md:pt-4 lg:px-8">
+        <div className="relative mx-auto flex h-14 max-w-7xl items-center justify-between rounded-2xl border border-white/15 bg-black/35 px-3 shadow-lg shadow-black/10 backdrop-blur-xl sm:h-16 sm:px-6">
           <Logo dark className="shrink-0" />
           <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 md:flex">
             {primaryNavigationLinks.map((section) => (
@@ -79,13 +142,13 @@ export default function Landing() {
               </a>
             ))}
           </nav>
-          <div className="ml-auto hidden items-center gap-2 sm:flex">
+          <div className="ml-auto hidden items-center gap-2 md:flex">
             <Link to="/login"><Button variant="outline" className="!bg-transparent !text-white border-white/30 hover:!bg-white/10">Login</Button></Link>
             <Link to={cta}><Button>{ctaLabel}</Button></Link>
           </div>
           <button
             type="button"
-            className="ml-auto grid h-10 w-10 place-items-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 sm:hidden"
+            className="ml-auto grid h-10 w-10 place-items-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 md:hidden"
             onClick={() => setMobileNav((v) => !v)}
             aria-label="Menu"
             aria-expanded={mobileNav}
@@ -95,7 +158,7 @@ export default function Landing() {
           </button>
         </div>
         {mobileNav && (
-          <div id="mobile-landing-nav" className="mx-auto mt-2 flex max-w-7xl flex-col gap-2 rounded-2xl border border-white/15 bg-black/80 p-3 shadow-xl backdrop-blur-xl sm:hidden">
+          <div id="mobile-landing-nav" className="mx-auto mt-2 flex max-w-7xl flex-col gap-2 rounded-2xl border border-white/15 bg-black/90 p-3 shadow-xl backdrop-blur-xl md:hidden">
             {primaryNavigationLinks.map((section) => (
               <a
                 key={section.id}
@@ -120,25 +183,37 @@ export default function Landing() {
         )}
       </header>
 
-      {/* Hero */}
-      <section className="relative isolate flex h-[100svh] min-h-[560px] items-center overflow-hidden bg-ink px-0 py-0 text-white md:h-auto md:min-h-screen md:px-4 md:py-20">
-        <video
-          className="absolute inset-0 z-0 h-full w-full object-cover"
-          src={heroVideo}
-          autoPlay
-          muted
-          loop
-          playsInline
-          preload="metadata"
-          aria-hidden="true"
-          tabIndex={-1}
-        />
-        <div className="absolute inset-0 z-10 bg-gradient-to-r from-black/35 via-black/25 to-black/15" />
-      </section>
+      <main>
+        {/* Hero */}
+        <section className="relative isolate flex aspect-video w-full items-center overflow-hidden bg-gradient-to-br from-ink via-[#222] to-brand-700 px-6 text-white md:aspect-auto md:min-h-screen md:px-4 md:py-20">
+          <DeferredVideo
+            className="absolute inset-0 z-0 h-full w-full object-contain md:object-cover"
+            src={heroVideo}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            loadOnMobile
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+          <div className="absolute inset-0 z-10 bg-gradient-to-r from-black/45 via-black/25 to-black/10" />
+        </section>
 
       {/* Why */}
       <section id="features" className="relative isolate overflow-hidden py-16">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45" style={{ backgroundImage: `url(${whyChooseBackground})` }} />
+        {!compactHero && (
+          <img
+            src={whyChooseBackground}
+            alt=""
+            aria-hidden="true"
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-45"
+          />
+        )}
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/35" />
         <div className="relative mx-auto max-w-6xl px-4">
           <h2 className="text-center text-3xl font-extrabold tracking-tight">Why choose Repeato?</h2>
@@ -151,19 +226,20 @@ export default function Landing() {
               ['Grow revenue', 'Customers come back 2.4× more often.', growthVideo],
             ].map(([title, description, video]) => (
               <article key={title} className="card overflow-hidden text-center">
-                <video
-                  className="block aspect-video w-full bg-ink object-cover"
-                  src={video}
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  disablePictureInPicture
-                  controlsList="nopic"
-                  preload="metadata"
-                  aria-hidden="true"
-                  tabIndex={-1}
-                />
+                {!compactHero && (
+                  <DeferredVideo
+                    className="block aspect-video w-full bg-ink object-cover"
+                    src={video}
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    disablePictureInPicture
+                    controlsList="nopic"
+                    aria-hidden="true"
+                    tabIndex={-1}
+                  />
+                )}
                 <div className="p-5">
                   <h3 className="font-bold">{title}</h3>
                   <p className="mt-1 text-sm text-muted">{description}</p>
@@ -176,7 +252,7 @@ export default function Landing() {
 
       {/* How */}
       <section id="how" className="how-loop-section relative isolate overflow-hidden bg-gradient-to-br from-white via-orange-50/50 to-white pb-10 pt-16 sm:pt-20">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45" style={{ backgroundImage: `url(${howLoopBackground})` }} />
+        {!compactHero && <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45" style={{ backgroundImage: `url(${howLoopBackground})` }} />}
         <div aria-hidden="true" className="pointer-events-none absolute -left-32 top-12 h-72 w-72 rounded-full bg-orange-100/70 blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-20 h-80 w-80 rounded-full bg-rose-100/60 blur-3xl" />
         <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -205,18 +281,7 @@ export default function Landing() {
                     <span aria-hidden="true" className="absolute right-5 top-4 bg-gradient-to-br from-orange-500 to-red-500 bg-clip-text text-3xl font-extrabold leading-none text-transparent">
                       0{index + 1}
                     </span>
-                    <div aria-hidden="true" className="how-step-slideshow relative mt-8 aspect-[16/10] overflow-hidden rounded-2xl bg-orange-50">
-                      {loopStepImages[index].map((image, imageIndex) => (
-                        <img
-                          key={image}
-                          src={image}
-                          alt=""
-                          loading={imageIndex === 0 ? 'eager' : 'lazy'}
-                          decoding="async"
-                          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${imageIndex === loopSlideIndex ? 'opacity-100' : 'opacity-0'}`}
-                        />
-                      ))}
-                    </div>
+                    <LoopStepSlideshow images={loopStepImages[index]} />
                     <h3 className="mt-4 font-logo text-lg font-bold tracking-tight text-ink sm:text-xl">{title}</h3>
                     <p className="mt-2 text-sm leading-relaxed text-gray-600">{description}</p>
                   </div>
@@ -234,24 +299,25 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="w-full bg-[#171717]">
-        <video
-          className="block h-auto aspect-video w-full object-contain"
-          src={promoVideo}
-          autoPlay
-          muted
-          loop
-          playsInline
-          disablePictureInPicture
-          controlsList="nopic"
-          preload="metadata"
-          aria-label="Repeato promotional video"
-        />
-      </section>
+      {!compactHero && (
+        <section className="w-full bg-[#171717]">
+          <DeferredVideo
+            className="block h-auto aspect-video w-full object-contain"
+            src={promoVideo}
+            autoPlay
+            muted
+            loop
+            playsInline
+            disablePictureInPicture
+            controlsList="nopic"
+            aria-label="Repeato promotional video"
+          />
+        </section>
+      )}
 
       {/* Restaurants */}
       <section id="restaurants" className="restaurant-features-section relative isolate overflow-hidden bg-gradient-to-br from-white via-white to-orange-50/70 pb-16 pt-4 sm:pb-20">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45" style={{ backgroundImage: `url(${restaurantSectionBackground})` }} />
+        {!compactHero && <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-45" style={{ backgroundImage: `url(${restaurantSectionBackground})` }} />}
         <div aria-hidden="true" className="pointer-events-none absolute -left-36 -top-24 h-96 w-96 rounded-full bg-orange-100/70 blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 -right-24 h-96 w-96 rounded-full bg-rose-100/60 blur-3xl" />
         <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 sm:px-6 md:grid-cols-2 md:gap-8 lg:gap-14 lg:px-8">
@@ -332,9 +398,14 @@ export default function Landing() {
         </div>
       </section>
 
-      <TravelStorySection />
+      <Suspense fallback={null}>
+        <TravelStorySection />
+      </Suspense>
 
-      <Footer />
+      </main>
+      <Suspense fallback={null}>
+        <Footer />
+      </Suspense>
     </div>
   );
 }

@@ -78,8 +78,11 @@
   display: block;
   width: clamp(44px, 5.4vw, 78px);
   opacity: 0;
-  animation: footer-vegetable-fall var(--fall-duration) cubic-bezier(0.45, 0, 0.8, 1) var(--fall-delay) infinite;
-  will-change: top, transform, opacity;
+  animation: footer-vegetable-fall var(--fall-duration) cubic-bezier(0.45, 0, 0.8, 1) var(--fall-delay) infinite paused;
+}
+
+.repeato-footer.is-animating .footer-vegetable {
+  animation-play-state: running;
 }
 
 .footer-vegetable img {
@@ -451,6 +454,17 @@
 @media (prefers-reduced-motion: reduce) {
   .footer-vegetable {
     display: none;
+  }
+
+  @media (max-width: 767px) {
+    .footer-video-accent,
+    .footer-video-wrap {
+      display: none;
+    }
+
+    .footer-vegetable {
+      display: none;
+    }
   }
 
   .repeato-footer a {

@@ -73,7 +73,7 @@ export default function LegalPage({ type }) {
   const page = pages[type];
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="app-page-backdrop min-h-screen">
       <header className="bg-ink text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5">
           <Logo dark />

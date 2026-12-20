@@ -48,6 +48,9 @@ export default function TravelStorySection() {
       alt={ingredient.alt}
       draggable="false"
       decoding="async"
+      loading="lazy"
+      width="180"
+      height="180"
     />
   ));
 
@@ -61,7 +64,8 @@ export default function TravelStorySection() {
 
     const cards = cardRefs.current.filter(Boolean);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion) {
+    const simplifiedMotion = reducedMotion || window.matchMedia('(max-width: 767px)').matches;
+    if (simplifiedMotion) {
       section.style.setProperty('--heading-reveal', '100%');
       cards.forEach((card) => card.classList.add('is-visible'));
       return undefined;
@@ -136,15 +140,28 @@ export default function TravelStorySection() {
     if (observer) cards.forEach((card) => observer.observe(card));
     else cards.forEach((card) => card.classList.add('is-visible'));
 
-    window.addEventListener('scroll', requestScrollUpdate, { passive: true });
+    let sectionVisible = true;
+    const visibilityObserver = 'IntersectionObserver' in window
+      ? new IntersectionObserver(([entry]) => {
+        sectionVisible = entry.isIntersecting;
+        if (sectionVisible) requestScrollUpdate();
+      }, { rootMargin: '250px 0px' })
+      : null;
+    const requestVisibleScrollUpdate = () => {
+      if (sectionVisible) requestScrollUpdate();
+    };
+    visibilityObserver?.observe(section);
+
+    window.addEventListener('scroll', requestVisibleScrollUpdate, { passive: true });
     window.addEventListener('resize', handleResize);
-    requestScrollUpdate();
+    if (sectionVisible) requestScrollUpdate();
 
     return () => {
-      window.removeEventListener('scroll', requestScrollUpdate);
+      window.removeEventListener('scroll', requestVisibleScrollUpdate);
       window.removeEventListener('resize', handleResize);
       if (frame) window.cancelAnimationFrame(frame);
       if (observer) observer.disconnect();
+      if (visibilityObserver) visibilityObserver.disconnect();
     };
   }, []);
 

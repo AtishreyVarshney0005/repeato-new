@@ -33,6 +33,10 @@ export default function ARestaurantDetail() {
     }
     return true;
   };
+  const updateMenuAvailability = async (item, available) => {
+    const result = await upsertMenuItem({ ...item, available });
+    if (result.error) toast(result.error, 'error');
+  };
   const s = r.settings;
   const owner = db.users.find((u) => u.id === r.ownerId);
   const orders = db.orders.filter((o) => o.restaurantId === r.id);
@@ -89,7 +93,7 @@ export default function ARestaurantDetail() {
             { key: 'name', label: 'Item', render: (m) => <span className="flex items-center gap-2"><VegMark veg={m.veg} />{m.emoji} {m.name}</span> },
             { key: 'category', label: 'Category' },
             { key: 'price', label: 'Price', render: (m) => inr(m.price) },
-            { key: 'available', label: 'Available', render: (m) => <Toggle checked={m.available} onChange={(v) => upsertMenuItem({ ...m, available: v })} label="Available" /> },
+            { key: 'available', label: 'Available', render: (m) => <Toggle checked={m.available} onChange={(v) => updateMenuAvailability(m, v)} label="Available" /> },
           ]} />
         </Card>
       )}

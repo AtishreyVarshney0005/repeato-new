@@ -35,7 +35,7 @@ Node 18+ required. There are no built-in user accounts or demo credentials. Crea
 1. **Sign up** with email and password. New customers get their welcome credit from the backend.
 2. **Sign in** with email and password. Mobile OTP sign-in is not enabled.
 3. **Select cafes** they've visited (onboarding).
-4. **Menu**: takeaway only. Prices include the restaurant's takeaway markup. Filters: veg, category, search.
+4. **Menu**: customers see the active restaurant's saved menu from the API; takeaway prices include the restaurant's markup. Filters: veg, category, search.
 5. **Cart & checkout**: add cooking notes, apply a coupon, use restaurant coins (capped at a max %) and wallet credit, and see the full bill (packaging, platform fee, GST split into CGST/SGST).
 6. **Payment**: cash on pickup only. If coins and wallet cover the whole bill, the customer just places the order.
 7. **Success screen**: coins earned (with tier multiplier and double-coin campaigns), a scratch card, stamp-card progress, and a coupon unlocked when the stamp card is full.

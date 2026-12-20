@@ -57,7 +57,7 @@ export default function ROnboarding() {
   };
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="app-page-backdrop min-h-screen">
       <header className="flex h-16 items-center justify-between border-b bg-white px-4 sm:px-8"><Logo size="sm" /><button onClick={() => { logout(); nav('/'); }} className="flex items-center gap-1 text-sm text-muted"><LogOut size={16} /> Log out</button></header>
       <div className="mx-auto max-w-2xl px-4 py-8">
         {done ? (

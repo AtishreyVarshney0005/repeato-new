@@ -1,53 +1,53 @@
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useStore } from './context/StoreContext.jsx';
 import { HOME_FOR } from './lib/navigation.js';
 
 import CustomerLayout from './layouts/CustomerLayout.jsx';
 import DashboardLayout from './layouts/DashboardLayout.jsx';
-
 import Landing from './pages/public/Landing.jsx';
-import LegalPage from './pages/public/LegalPage.jsx';
-import Login from './pages/auth/Login.jsx';
-import AdminLogin from './pages/auth/AdminLogin.jsx';
-import Signup from './pages/auth/Signup.jsx';
-
-import CustomerHome from './pages/customer/Home.jsx';
-import SelectCafes from './pages/customer/SelectCafes.jsx';
-import Explore from './pages/customer/Explore.jsx';
-import RestaurantMenu from './pages/customer/RestaurantMenu.jsx';
-import Cart from './pages/customer/Cart.jsx';
-import Payment from './pages/customer/Payment.jsx';
-import OrderSuccess from './pages/customer/OrderSuccess.jsx';
-import Orders from './pages/customer/Orders.jsx';
-import OrderDetail from './pages/customer/OrderDetail.jsx';
-import Rewards from './pages/customer/Rewards.jsx';
-import Profile from './pages/customer/Profile.jsx';
-import Notifications from './pages/customer/Notifications.jsx';
-
-import RDashboard from './pages/restaurant/Dashboard.jsx';
-import ROrders from './pages/restaurant/Orders.jsx';
-import RMenu from './pages/restaurant/Menu.jsx';
-import RCharges from './pages/restaurant/Charges.jsx';
-import RCampaigns from './pages/restaurant/Campaigns.jsx';
-import RCreateCampaign from './pages/restaurant/CreateCampaign.jsx';
-import RCustomers from './pages/restaurant/Customers.jsx';
-import RProfile from './pages/restaurant/Profile.jsx';
-import ROnboarding from './pages/restaurant/Onboarding.jsx';
-
-import ADashboard from './pages/admin/Dashboard.jsx';
-import ARestaurants from './pages/admin/Restaurants.jsx';
-import ARestaurantDetail from './pages/admin/RestaurantDetail.jsx';
-import AUsers from './pages/admin/Users.jsx';
-import AUserDetail from './pages/admin/UserDetail.jsx';
-import AOrders from './pages/admin/Orders.jsx';
-import ATransactions from './pages/admin/Transactions.jsx';
-import ACampaigns from './pages/admin/Campaigns.jsx';
-import AAudit from './pages/admin/AuditLogs.jsx';
-import ASettings from './pages/admin/Settings.jsx';
-import APages from './pages/admin/AppPages.jsx';
 
 export { HOME_FOR };
+
+const LegalPage = lazy(() => import('./pages/public/LegalPage.jsx'));
+const Login = lazy(() => import('./pages/auth/Login.jsx'));
+const AdminLogin = lazy(() => import('./pages/auth/AdminLogin.jsx'));
+const Signup = lazy(() => import('./pages/auth/Signup.jsx'));
+
+const CustomerHome = lazy(() => import('./pages/customer/Home.jsx'));
+const SelectCafes = lazy(() => import('./pages/customer/SelectCafes.jsx'));
+const Explore = lazy(() => import('./pages/customer/Explore.jsx'));
+const RestaurantMenu = lazy(() => import('./pages/customer/RestaurantMenu.jsx'));
+const Cart = lazy(() => import('./pages/customer/Cart.jsx'));
+const Payment = lazy(() => import('./pages/customer/Payment.jsx'));
+const OrderSuccess = lazy(() => import('./pages/customer/OrderSuccess.jsx'));
+const Orders = lazy(() => import('./pages/customer/Orders.jsx'));
+const OrderDetail = lazy(() => import('./pages/customer/OrderDetail.jsx'));
+const Rewards = lazy(() => import('./pages/customer/Rewards.jsx'));
+const Profile = lazy(() => import('./pages/customer/Profile.jsx'));
+const Notifications = lazy(() => import('./pages/customer/Notifications.jsx'));
+
+const RDashboard = lazy(() => import('./pages/restaurant/Dashboard.jsx'));
+const ROrders = lazy(() => import('./pages/restaurant/Orders.jsx'));
+const RMenu = lazy(() => import('./pages/restaurant/Menu.jsx'));
+const RCharges = lazy(() => import('./pages/restaurant/Charges.jsx'));
+const RCampaigns = lazy(() => import('./pages/restaurant/Campaigns.jsx'));
+const RCreateCampaign = lazy(() => import('./pages/restaurant/CreateCampaign.jsx'));
+const RCustomers = lazy(() => import('./pages/restaurant/Customers.jsx'));
+const RProfile = lazy(() => import('./pages/restaurant/Profile.jsx'));
+const ROnboarding = lazy(() => import('./pages/restaurant/Onboarding.jsx'));
+
+const ADashboard = lazy(() => import('./pages/admin/Dashboard.jsx'));
+const ARestaurants = lazy(() => import('./pages/admin/Restaurants.jsx'));
+const ARestaurantDetail = lazy(() => import('./pages/admin/RestaurantDetail.jsx'));
+const AUsers = lazy(() => import('./pages/admin/Users.jsx'));
+const AUserDetail = lazy(() => import('./pages/admin/UserDetail.jsx'));
+const AOrders = lazy(() => import('./pages/admin/Orders.jsx'));
+const ATransactions = lazy(() => import('./pages/admin/Transactions.jsx'));
+const ACampaigns = lazy(() => import('./pages/admin/Campaigns.jsx'));
+const AAudit = lazy(() => import('./pages/admin/AuditLogs.jsx'));
+const ASettings = lazy(() => import('./pages/admin/Settings.jsx'));
+const APages = lazy(() => import('./pages/admin/AppPages.jsx'));
 
 /**
  * Client-side role guard – UX only. Real authorisation MUST be enforced by the
@@ -159,56 +159,58 @@ export default function App() {
     <>
       <ScrollTop />
       <ScrollReveal />
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/privacy-policy" element={<LegalPage type="privacy" />} />
-        <Route path="/terms" element={<LegalPage type="terms" />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
+      <Suspense fallback={<div className="grid min-h-screen place-items-center text-sm text-muted" role="status">Loading page…</div>}>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/privacy-policy" element={<LegalPage type="privacy" />} />
+          <Route path="/terms" element={<LegalPage type="terms" />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
 
-        <Route path="/app" element={<RequireRole role="customer"><CustomerLayout /></RequireRole>}>
-          <Route index element={<CustomerHome />} />
-          <Route path="select-cafes" element={<SelectCafes />} />
-          <Route path="explore" element={<Explore />} />
-          <Route path="r/:id" element={<RestaurantMenu />} />
-          <Route path="cart" element={<Cart />} />
-          <Route path="pay" element={<Payment />} />
-          <Route path="orders" element={<Orders />} />
-          <Route path="orders/:id" element={<OrderDetail />} />
-          <Route path="orders/:id/success" element={<OrderSuccess />} />
-          <Route path="rewards" element={<Rewards />} />
-          <Route path="profile" element={<Profile />} />
-          <Route path="notifications" element={<Notifications />} />
-        </Route>
+          <Route path="/app" element={<RequireRole role="customer"><CustomerLayout /></RequireRole>}>
+            <Route index element={<CustomerHome />} />
+            <Route path="select-cafes" element={<SelectCafes />} />
+            <Route path="explore" element={<Explore />} />
+            <Route path="r/:id" element={<RestaurantMenu />} />
+            <Route path="cart" element={<Cart />} />
+            <Route path="pay" element={<Payment />} />
+            <Route path="orders" element={<Orders />} />
+            <Route path="orders/:id" element={<OrderDetail />} />
+            <Route path="orders/:id/success" element={<OrderSuccess />} />
+            <Route path="rewards" element={<Rewards />} />
+            <Route path="profile" element={<Profile />} />
+            <Route path="notifications" element={<Notifications />} />
+          </Route>
 
-        <Route path="/restaurant/onboarding" element={<RequireRole role="restaurant"><ROnboarding /></RequireRole>} />
-        <Route path="/restaurant" element={<RequireRole role="restaurant"><DashboardLayout area="restaurant" /></RequireRole>}>
-          <Route index element={<RDashboard />} />
-          <Route path="orders" element={<ROrders />} />
-          <Route path="menu" element={<RMenu />} />
-          <Route path="charges" element={<RCharges />} />
-          <Route path="campaigns" element={<RCampaigns />} />
-          <Route path="campaigns/new" element={<RCreateCampaign />} />
-          <Route path="customers" element={<RCustomers />} />
-          <Route path="profile" element={<RProfile />} />
-        </Route>
+          <Route path="/restaurant/onboarding" element={<RequireRole role="restaurant"><ROnboarding /></RequireRole>} />
+          <Route path="/restaurant" element={<RequireRole role="restaurant"><DashboardLayout area="restaurant" /></RequireRole>}>
+            <Route index element={<RDashboard />} />
+            <Route path="orders" element={<ROrders />} />
+            <Route path="menu" element={<RMenu />} />
+            <Route path="charges" element={<RCharges />} />
+            <Route path="campaigns" element={<RCampaigns />} />
+            <Route path="campaigns/new" element={<RCreateCampaign />} />
+            <Route path="customers" element={<RCustomers />} />
+            <Route path="profile" element={<RProfile />} />
+          </Route>
 
-        <Route path="/admin" element={<RequireAdmin><DashboardLayout area="admin" /></RequireAdmin>}>
-          <Route index element={<ADashboard />} />
-          <Route path="restaurants" element={<ARestaurants />} />
-          <Route path="restaurants/:id" element={<ARestaurantDetail />} />
-          <Route path="users" element={<AUsers />} />
-          <Route path="users/:id" element={<AUserDetail />} />
-          <Route path="orders" element={<AOrders />} />
-          <Route path="transactions" element={<ATransactions />} />
-          <Route path="campaigns" element={<ACampaigns />} />
-          <Route path="audit" element={<AAudit />} />
-          <Route path="settings" element={<ASettings />} />
-          <Route path="pages" element={<APages />} />
-        </Route>
+          <Route path="/admin" element={<RequireAdmin><DashboardLayout area="admin" /></RequireAdmin>}>
+            <Route index element={<ADashboard />} />
+            <Route path="restaurants" element={<ARestaurants />} />
+            <Route path="restaurants/:id" element={<ARestaurantDetail />} />
+            <Route path="users" element={<AUsers />} />
+            <Route path="users/:id" element={<AUserDetail />} />
+            <Route path="orders" element={<AOrders />} />
+            <Route path="transactions" element={<ATransactions />} />
+            <Route path="campaigns" element={<ACampaigns />} />
+            <Route path="audit" element={<AAudit />} />
+            <Route path="settings" element={<ASettings />} />
+            <Route path="pages" element={<APages />} />
+          </Route>
 
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </>
   );
 }

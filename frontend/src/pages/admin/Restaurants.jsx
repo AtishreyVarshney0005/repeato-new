@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search } from 'lucide-react';
+import { Search, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { AccountStatus, Button, Card, DataTable, PageHeader, Tabs } from '../../components/ui/index.jsx';
 import { inr, date } from '../../lib/format.js';
 import { useToast } from '../../components/ui/Toast.jsx';
 
 export default function ARestaurants() {
-  const { db, refreshAdminRestaurants, setRestaurantStatus } = useStore();
+  const { db, refreshAdminRestaurants, setRestaurantStatus, deleteRestaurant } = useStore();
   const nav = useNavigate();
   const toast = useToast();
   const [tab, setTab] = useState('all');
   const [q, setQ] = useState('');
+  const [deletingId, setDeletingId] = useState(null);
   useEffect(() => {
     let active = true;
     refreshAdminRestaurants().then((result) => {
@@ -25,14 +26,31 @@ export default function ARestaurants() {
     if (result.error) toast(result.error, 'error');
   };
 
-  const rows = db.restaurants
+  const removeRestaurant = async (restaurant) => {
+    const confirmed = window.confirm(
+      `Permanently delete ${restaurant.name}? Restaurants with orders cannot be deleted; suspend them instead.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingId(restaurant.id);
+    try {
+      const result = await deleteRestaurant(restaurant.id);
+      if (result.error) toast(result.error, 'error');
+      else toast(`${restaurant.name} deleted.`, 'success');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const managedRestaurants = db.restaurants.filter((restaurant) => restaurant.apiManaged);
+  const rows = managedRestaurants
     .filter((r) => tab === 'all' || r.status === tab)
     .filter((r) => `${r.name} ${r.area} ${r.settings.gstin}`.toLowerCase().includes(q.toLowerCase()))
     .map((r) => {
       const ro = db.orders.filter((o) => o.restaurantId === r.id && o.status !== 'cancelled');
       return { ...r, owner: db.users.find((u) => u.id === r.ownerId), orders: ro.length, gmv: ro.reduce((a, o) => a + o.bill.total, 0) };
     });
-  const count = (s) => db.restaurants.filter((r) => s === 'all' || r.status === s).length;
+  const count = (s) => managedRestaurants.filter((r) => s === 'all' || r.status === s).length;
 
   return (
     <div>
@@ -54,6 +72,7 @@ export default function ARestaurants() {
             <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
               {r.status !== 'active' && <Button size="sm" onClick={() => updateStatus(r.id, 'active')}>{r.status === 'pending' ? 'Approve' : 'Reactivate'}</Button>}
               {r.status === 'active' && <Button size="sm" variant="outline" onClick={() => updateStatus(r.id, 'suspended')}>Suspend</Button>}
+              <Button size="sm" variant="danger" icon={Trash2} loading={deletingId === r.id} onClick={() => removeRestaurant(r)}>Delete</Button>
             </div>
           ) },
         ]} />

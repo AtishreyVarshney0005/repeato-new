@@ -394,6 +394,19 @@
   }
 }
 
+@media (max-width: 767px) {
+  .travel-story__route-layer,
+  .travel-story__plane-layer {
+    display: none;
+  }
+
+  .travel-story__ingredient {
+    animation: none;
+    filter: none;
+    will-change: auto;
+  }
+}
+
 @media (min-width: 640px) {
   .travel-story__cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));

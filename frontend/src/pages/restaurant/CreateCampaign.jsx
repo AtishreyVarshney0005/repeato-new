@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check } from 'lucide-react';
+import { ArrowLeft, Check, Sparkles } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, Field, Input, Select, cx } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
+import { getRestaurantImage } from '../../components/RestaurantBits.jsx';
 import { inr, date } from '../../lib/format.js';
 import { useMyRestaurant } from './useMyRestaurant.js';
 import { CAMPAIGN_TYPES } from './Campaigns.jsx';
@@ -14,6 +15,7 @@ const toInput = (ts) => new Date(ts).toISOString().slice(0, 10);
 export default function RCreateCampaign() {
   const { createCampaign, db } = useStore();
   const { restaurant: r, customers } = useMyRestaurant();
+  const restaurantImage = getRestaurantImage(r);
   const nav = useNavigate();
   const toast = useToast();
   const [step, setStep] = useState(0);
@@ -47,9 +49,25 @@ export default function RCreateCampaign() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <button onClick={() => nav('/restaurant/campaigns')} className="mb-3 flex items-center gap-1 text-sm font-semibold text-muted"><ArrowLeft size={16} /> Campaigns</button>
-      <h1 className="text-2xl font-extrabold tracking-tight">Create campaign</h1>
+    <div className="mx-auto max-w-5xl space-y-5 pb-6">
+      <section
+        className="relative isolate min-h-[150px] overflow-hidden rounded-[26px] border border-orange-100/80 bg-gradient-to-br from-[#fffaf6] via-[#fff0dc] to-[#ffd79f] px-5 py-5 shadow-[0_12px_34px_rgba(154,79,24,0.08)] sm:px-7 sm:py-6"
+        style={restaurantImage ? {
+          backgroundImage: `linear-gradient(90deg, rgba(255,250,246,0.99) 0%, rgba(255,246,234,0.92) 42%, rgba(255,240,220,0.3) 100%), url("${restaurantImage}")`,
+          backgroundPosition: 'center, right 38%',
+          backgroundSize: 'cover, cover',
+        } : undefined}
+      >
+        <div aria-hidden="true" className="pointer-events-none absolute -right-7 -top-20 h-56 w-56 rounded-full border-[22px] border-white/35" />
+        <div className="relative z-10 flex min-h-[110px] flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <button onClick={() => nav('/restaurant/campaigns')} className="mb-2 inline-flex items-center gap-1 text-xs font-bold text-orange-700 transition hover:text-orange-900"><ArrowLeft size={15} /> Campaigns &amp; Rewards</button>
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#171513] sm:text-3xl">Create a campaign</h1>
+            <p className="mt-1 text-sm text-gray-700">Make a thoughtful offer for {r.name} customers.</p>
+          </div>
+          <span className="hidden h-14 w-14 place-items-center rounded-2xl bg-white/80 text-orange-600 shadow-sm sm:grid"><Sparkles size={26} /></span>
+        </div>
+      </section>
 
       <div className="my-6 flex items-start">
         {STEPS.map((s, i) => (
@@ -64,7 +82,7 @@ export default function RCreateCampaign() {
         ))}
       </div>
 
-      <Card className="p-5 sm:p-6">
+      <Card className="rounded-[24px] border border-orange-100/80 bg-white/95 p-4 shadow-[0_10px_28px_rgba(74,49,28,0.06)] sm:p-6">
         {step === 0 && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Campaign name *" className="sm:col-span-2"><Input value={f.name} onChange={set('name')} /></Field>

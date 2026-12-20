@@ -5,20 +5,6 @@ import { useStore } from '../../context/StoreContext.jsx';
 import { Button, cx } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import { Cover } from '../../components/RestaurantBits.jsx';
-import burgerImage from '../../../assets/story-burger.webp';
-import grillImage from '../../../assets/story-grill.webp';
-import pizzaImage from '../../../assets/story-pizza.webp';
-import saladImage from '../../../assets/story-salad.webp';
-import sandwichImage from '../../../assets/story-sandwich.webp';
-
-const COVER_IMAGES = {
-  r1: sandwichImage,
-  r2: grillImage,
-  r3: saladImage,
-  r4: pizzaImage,
-  r5: burgerImage,
-  r6: saladImage,
-};
 
 export default function SelectCafes() {
   const { currentUser, db, refreshActiveRestaurants, updateUser } = useStore();
@@ -36,7 +22,7 @@ export default function SelectCafes() {
     return () => { active = false; };
   }, [refreshActiveRestaurants, toast]);
 
-  const list = db.restaurants.filter((r) => r.status === 'active')
+  const list = db.restaurants.filter((r) => (!currentUser?.apiManaged || r.apiManaged) && r.status === 'active')
     .filter((r) => type === 'All' || r.type === type)
     .filter((r) => `${r.name} ${r.cuisine} ${r.area}`.toLowerCase().includes(q.toLowerCase()));
   const toggle = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -48,7 +34,7 @@ export default function SelectCafes() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#faf7f3] px-4 pb-32 pt-7 sm:px-6 sm:pt-8">
+    <div className="relative min-h-screen overflow-hidden pb-32 pt-7 sm:pt-8">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -left-36 -top-40 h-[26rem] w-[26rem] rounded-full bg-[radial-gradient(circle,rgba(255,222,190,0.42),transparent_68%)]" />
         <div className="absolute -right-36 -top-36 h-[34rem] w-[34rem] rounded-full border-[4.5rem] border-orange-100/35" />
@@ -57,14 +43,14 @@ export default function SelectCafes() {
         <UtensilsCrossed className="absolute bottom-28 left-[4%] h-16 w-16 -rotate-12 text-orange-300/30" strokeWidth={1} />
       </div>
 
-      <div className="relative mx-auto max-w-5xl">
+      <div className="relative mx-auto w-full max-w-none">
         <div className="mx-auto flex max-w-md items-center justify-center gap-3">
           <span className="h-px flex-1 bg-gradient-to-r from-transparent to-orange-300" />
           <span className="rounded-full bg-gradient-to-r from-brand-500 to-orange-500 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-orange-500/20">Step 1 of 1</span>
           <span className="h-px flex-1 bg-gradient-to-l from-transparent to-orange-300" />
         </div>
 
-        <header className="mx-auto mt-5 max-w-4xl text-center">
+        <header className="mx-auto mt-5 w-full max-w-none text-center">
           <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-[#191715] sm:text-4xl">
             Where have you been <span className="text-brand-500">eating?</span>
           </h1>
@@ -73,7 +59,7 @@ export default function SelectCafes() {
           </p>
         </header>
 
-        <div className="mx-auto mt-5 max-w-4xl">
+        <div className="mx-auto mt-5 w-full max-w-none">
           <label className="relative block">
             <Search size={19} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
@@ -127,7 +113,6 @@ export default function SelectCafes() {
                 <div className="relative overflow-hidden">
                   <Cover
                     restaurant={restaurant}
-                    fallbackImage={COVER_IMAGES[restaurant.id]}
                     className="h-36 transition duration-300 group-hover:scale-[1.03] sm:h-32"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-black/5" />
@@ -168,8 +153,8 @@ export default function SelectCafes() {
         </div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 px-4 pb-3 sm:px-6">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-[22px] border border-white/90 bg-white/90 px-4 py-3 shadow-[0_-8px_32px_rgba(45,34,23,0.1)] backdrop-blur-xl sm:px-7">
+      <div className="fixed inset-x-[2.5%] bottom-0 z-30 pb-3">
+        <div className="mx-auto flex w-full max-w-none items-center justify-between gap-3 rounded-[22px] border border-white/90 bg-white/90 px-4 py-3 shadow-[0_-8px_32px_rgba(45,34,23,0.1)] backdrop-blur-xl sm:px-7">
           <span className="text-sm font-medium text-gray-700"><b className="text-base text-[#191715]">{selected.length}</b> {selected.length === 1 ? 'place' : 'places'} selected</span>
           <div className="flex items-center gap-2">
             <Button variant="ghost" className="text-gray-600 hover:bg-gray-100" onClick={() => { updateUser(currentUser.id, { onboarded: true }); nav('/app'); }}>Skip</Button>

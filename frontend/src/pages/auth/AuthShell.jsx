@@ -125,7 +125,7 @@ function AdminLoginAuthShell({ children }) {
   ];
 
   return (
-    <div className="relative isolate flex min-h-screen items-start justify-center overflow-hidden bg-[#fff8f1] md:items-center md:p-6">
+    <div className="app-page-backdrop relative isolate flex min-h-screen items-start justify-center overflow-hidden md:items-center md:p-6">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35" style={{ backgroundImage: `url(${restaurantSignupBackground})` }} />
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/25" />
       <div className="relative z-10 mx-auto grid min-h-screen w-full max-w-6xl overflow-hidden bg-white shadow-[0_32px_100px_-44px_rgba(234,88,12,0.5)] md:min-h-[640px] md:grid-cols-2 md:rounded-[2rem]">
@@ -172,7 +172,7 @@ export default function AuthShell({ children, variant = 'default' }) {
   if (variant === 'customer-signup') return <SignupAuthShell>{children}</SignupAuthShell>;
 
   return (
-    <div className="min-h-screen bg-canvas md:p-6 md:flex md:items-center md:justify-center">
+    <div className="app-page-backdrop min-h-screen md:p-6 md:flex md:items-center md:justify-center">
       <div className="mx-auto grid w-full max-w-5xl overflow-hidden bg-white md:rounded-3xl md:shadow-card md:grid-cols-2 min-h-screen md:min-h-[640px]">
         <div className="flex flex-col px-6 py-8 sm:px-10">
           <Link to="/"><Logo /></Link>
