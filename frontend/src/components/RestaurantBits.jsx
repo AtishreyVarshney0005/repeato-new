@@ -4,8 +4,8 @@ import { useStore, useLoyalty } from '../context/StoreContext.jsx';
 import { tierFor } from '../lib/pricing.js';
 import { cx } from './ui/index.jsx';
 
-export function Cover({ restaurant, className = '', big }) {
-  const image = restaurant.coverImage || restaurant.settings?.coverImage;
+export function Cover({ restaurant, className = '', big, fallbackImage }) {
+  const image = restaurant.coverImage || restaurant.settings?.coverImage || fallbackImage;
   return (
     <div className={cx('relative grid place-items-center bg-gradient-to-br', restaurant.cover, className)}>
       {image

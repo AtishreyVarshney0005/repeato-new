@@ -82,3 +82,34 @@ input[type='reset'] {
   font-family: Inter, system-ui, sans-serif !important;
   font-weight: 600 !important;
 }
+
+.admin-main .card {
+  border-color: rgba(31, 24, 20, 0.07);
+  border-radius: 20px;
+  box-shadow: 0 8px 26px rgba(34, 24, 18, 0.045);
+}
+
+.admin-main .card:hover,
+.admin-main .card:focus-within {
+  transform: translateY(-2px);
+  border-color: rgba(255, 122, 0, 0.2);
+  box-shadow: 0 14px 32px rgba(34, 24, 18, 0.09);
+}
+
+.admin-main .input {
+  border-color: rgba(31, 24, 20, 0.1);
+}
+
+.admin-main table tbody tr {
+  border-color: rgba(31, 24, 20, 0.07);
+  transition: background-color 160ms ease;
+}
+
+.admin-main table tbody tr:hover {
+  background-color: #fffaf6;
+}
+
+.admin-main :focus-visible {
+  outline: 2px solid rgba(255, 122, 0, 0.75);
+  outline-offset: 2px;
+}

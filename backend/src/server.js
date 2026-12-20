@@ -1056,20 +1056,30 @@ app.get('/api/admin/users', requireAuth, requireRole('admin'), asyncRoute(async 
   const where = [];
   const values = [];
   if (query) {
-    where.push('(name LIKE ? OR email LIKE ? OR phone LIKE ?)');
+    where.push('(u.name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)');
     values.push(`%${query}%`, `%${query}%`, `%${query}%`);
   }
   if (role) {
-    where.push('role = ?');
+    where.push('u.role = ?');
     values.push(role);
   }
   if (status) {
-    where.push('status = ?');
+    where.push('u.status = ?');
     values.push(status);
   }
   const [users] = await pool.execute(
-    `SELECT ${userFields} FROM users ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-     ORDER BY created_at DESC LIMIT 200`,
+    `SELECT u.id, u.name, u.email, u.phone, u.role, u.status, u.wallet, u.created_at,
+            COALESCE(order_summary.order_count, 0) AS orderCount,
+            COALESCE(order_summary.spend, 0) AS spend
+     FROM users u
+     LEFT JOIN (
+       SELECT user_id, COUNT(*) AS order_count, SUM(total) AS spend
+       FROM orders
+       WHERE status != 'cancelled'
+       GROUP BY user_id
+     ) order_summary ON order_summary.user_id = u.id
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY u.created_at DESC LIMIT 200`,
     values,
   );
   res.json({ users });

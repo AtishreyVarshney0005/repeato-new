@@ -9,7 +9,7 @@ import { uid } from '../lib/format.js';
 const KEY = 'repeato-db-v4';
 const LEGACY_KEY = 'repeato-db-v3';
 const SESSION = 'repeato-session-v3';
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:4000' : '')).replace(/\/+$/, '');
 const StoreContext = createContext(null);
 
 function mapApiUser(user, restaurantId = null) {
@@ -131,6 +131,9 @@ function clearPrivateData(db) {
 }
 
 async function apiRequest(path, token, options = {}) {
+  if (!API_BASE_URL) {
+    throw new Error('The Repeato API URL is not configured. Set VITE_API_URL to the deployed backend URL.');
+  }
   const headers = { ...options.headers };
   if (token) headers.Authorization = `Bearer ${token}`;
   let response;
@@ -399,6 +402,35 @@ export function StoreProvider({ children }) {
     }
   }, [mergeApiRestaurants, session.apiToken]);
 
+  const refreshAdminUsers = useCallback(async () => {
+    if (currentUser?.role !== 'admin' || !session.apiToken) {
+      return { error: 'Admin sign-in is required to load users.' };
+    }
+    try {
+      const result = await apiRequest('/api/admin/users', session.apiToken);
+      if (!Array.isArray(result?.users)) return { error: 'The API returned an invalid user list.' };
+      const users = result.users.map((record) => ({
+        ...mapApiUser(record),
+        orderCount: Number(record.orderCount || 0),
+        spend: Number(record.spend || 0),
+        apiManaged: true,
+      }));
+      const apiUserIds = new Set(users.map((user) => user.id));
+      setDb((d) => {
+        const merged = new Map(users.map((user) => [user.id, user]));
+        d.users.forEach((user) => {
+          if (!apiUserIds.has(user.id) && (!user.apiManaged || user.id === session.userId)) {
+            merged.set(user.id, user);
+          }
+        });
+        return { ...d, users: [...merged.values()] };
+      });
+      return { users };
+    } catch (error) {
+      return { error: error.message };
+    }
+  }, [currentUser?.role, session.apiToken, session.userId]);
+
   const refreshRestaurantMenu = useCallback(async (restaurantId) => {
     try {
       const response = await fetch(`${API_BASE_URL}/api/restaurants/${restaurantId}/menu`);
@@ -586,10 +618,27 @@ export function StoreProvider({ children }) {
     }
   }, [currentUser, session.apiToken]);
 
-  const setUserStatus = useCallback((id, status) => {
+  const setUserStatus = useCallback(async (id, status) => {
+    const user = db.users.find((entry) => entry.id === id);
+    if (!user) return { error: 'User not found.' };
+    if (user.apiManaged) {
+      if (currentUser?.role !== 'admin' || !session.apiToken) {
+        return { error: 'An authenticated admin session is required to update this user.' };
+      }
+      try {
+        await apiRequest(`/api/admin/users/${encodeURIComponent(id)}/status`, session.apiToken, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        });
+      } catch (error) {
+        return { error: error.message };
+      }
+    }
     updateUser(id, { status });
-    audit(`user.${status === 'blocked' ? 'block' : 'unblock'}`, db.users.find((u) => u.id === id)?.email);
-  }, [updateUser, audit, db.users]);
+    if (!user.apiManaged) audit(`user.${status === 'blocked' ? 'block' : 'unblock'}`, user.email);
+    return { ok: true };
+  }, [currentUser?.role, db.users, session.apiToken, updateUser, audit]);
 
   // ── Cart ──────────────────────────────────────────────────────────────────
   const cart = session.cart || emptyCart;
@@ -817,7 +866,7 @@ export function StoreProvider({ children }) {
   const value = {
     db, currentUser, impersonator, cart, audit, authStatus, authError,
     loginCustomer, loginRestaurant, signupRestaurant, signup, loginAdmin, verifyAdminSession, apiToken: session.apiToken, logout, impersonate, stopImpersonating,
-    refreshActiveRestaurants, refreshAdminRestaurants, refreshRestaurantMenu,
+    refreshActiveRestaurants, refreshAdminRestaurants, refreshAdminUsers, refreshRestaurantMenu,
     updateUser, updateProfile, saveAddress, deleteAddress, setUserStatus, setCart, addToCart, clearCart,
     placeOrder, updateOrderStatus, rateOrder,
     updateRestaurant, updateRestaurantRemote, createRestaurant, createRestaurantRemote, setRestaurantStatus, upsertMenuItem, deleteMenuItem,

@@ -8,6 +8,8 @@ Responsive web app for **customers**, **restaurant owners** and **admins**.
 
 A separate Express API and MySQL schema are available in `../backend` and `../database/schema.sql`. Sign-in, account profiles, addresses, orders, loyalty balances, coupons, notifications, and restaurant data are loaded from the API using the authenticated account. See [backend setup](../backend/README.md) for database configuration and implemented routes.
 
+For production, set the frontend build environment variable `VITE_API_URL` to the public base URL of the deployed backend (for example, `https://api.example.com`, without an `/api` suffix). The Render Blueprint prompts for this value. The frontend defaults to `http://localhost:4000` only during local Vite development; a production build does not target a visitor's localhost.
+
 ## Quick start
 
 ```bash

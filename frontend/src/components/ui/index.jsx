@@ -120,11 +120,11 @@ export function Segmented({ options, value, onChange, className = '' }) {
   );
 }
 
-export function Avatar({ name, size = 36, className = '' }) {
+export function Avatar({ name, size = 36, className = '', color }) {
   const hue = [...(name || 'x')].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
   return (
     <span className={cx('inline-grid shrink-0 place-items-center rounded-full font-bold text-white', className)}
-      style={{ width: size, height: size, fontSize: size * 0.38, background: `hsl(${hue} 65% 55%)` }}>
+      style={{ width: size, height: size, fontSize: size * 0.38, background: color || `hsl(${hue} 65% 55%)` }}>
       {initials(name)}
     </span>
   );

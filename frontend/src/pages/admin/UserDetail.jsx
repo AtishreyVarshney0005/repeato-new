@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Eye, Ban, Wallet, ShoppingBag, Coins, Fingerprint } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
@@ -6,16 +7,33 @@ import { TierBadge } from '../../components/RestaurantBits.jsx';
 import { tierFor } from '../../lib/pricing.js';
 import { inr, date, dateTime, timeAgo, MODE_LABEL, PAY_LABEL } from '../../lib/format.js';
 import { HOME_FOR } from '../../App.jsx';
+import { useToast } from '../../components/ui/Toast.jsx';
 
 export default function AUserDetail() {
   const { id } = useParams();
   const { db, setUserStatus, impersonate, currentUser } = useStore();
   const nav = useNavigate();
+  const toast = useToast();
+  const [statusUpdating, setStatusUpdating] = useState(false);
   const u = db.users.find((x) => x.id === id);
   if (!u) return <p>User not found. <Link to="/admin/users" className="text-brand-600">Back</Link></p>;
   const orders = db.orders.filter((o) => o.userId === u.id);
+  const orderCount = u.apiManaged ? u.orderCount : orders.length;
+  const spend = u.apiManaged ? u.spend : orders.filter((o) => o.status !== 'cancelled').reduce((total, order) => total + order.bill.total, 0);
   const loyalty = Object.values(db.loyalty).filter((l) => l.userId === u.id);
   const logs = db.auditLogs.filter((a) => a.actorId === u.id).slice(0, 15);
+
+  const changeStatus = async () => {
+    setStatusUpdating(true);
+    const status = u.status === 'blocked' ? 'active' : 'blocked';
+    const result = await setUserStatus(u.id, status);
+    setStatusUpdating(false);
+    if (result.error) {
+      toast(result.error, 'error');
+      return;
+    }
+    toast(`User ${status === 'blocked' ? 'blocked' : 'unblocked'}`);
+  };
 
   return (
     <div className="space-y-5">
@@ -29,8 +47,8 @@ export default function AUserDetail() {
         </div>
         {u.id !== currentUser.id && (
           <div className="flex gap-2">
-            {u.role !== 'admin' && <Button variant="outline" icon={Eye} onClick={() => { impersonate(u.id); nav(HOME_FOR[u.role]); }}>View as user</Button>}
-            <Button variant={u.status === 'blocked' ? 'primary' : 'danger'} icon={Ban} onClick={() => setUserStatus(u.id, u.status === 'blocked' ? 'active' : 'blocked')}>{u.status === 'blocked' ? 'Unblock' : 'Block'}</Button>
+            {u.role !== 'admin' && !u.apiManaged && <Button variant="outline" icon={Eye} onClick={() => { impersonate(u.id); nav(HOME_FOR[u.role]); }}>View as user</Button>}
+            <Button loading={statusUpdating} variant={u.status === 'blocked' ? 'primary' : 'danger'} icon={Ban} onClick={changeStatus}>{u.status === 'blocked' ? 'Unblock' : 'Block'}</Button>
           </div>
         )}
       </Card>
@@ -38,10 +56,10 @@ export default function AUserDetail() {
       {u.role === 'customer' && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard icon={ShoppingBag} label="Orders" value={orders.length} />
+            <StatCard icon={ShoppingBag} label="Orders" value={orderCount} />
             <StatCard icon={Wallet} label="Wallet balance" value={inr(u.wallet)} tone="green" />
             <StatCard icon={Coins} label="Coins (all places)" value={loyalty.reduce((a, l) => a + l.coins, 0)} tone="violet" />
-            <StatCard icon={ShoppingBag} label="Lifetime spend" value={inr(orders.filter((o) => o.status !== 'cancelled').reduce((a, o) => a + o.bill.total, 0), { decimals: 0 })} tone="blue" />
+            <StatCard icon={ShoppingBag} label="Lifetime spend" value={inr(spend, { decimals: 0 })} tone="blue" />
           </div>
           <Card className="p-2 sm:p-4">
             <h3 className="px-2 pb-2 font-bold">Loyalty by restaurant</h3>
