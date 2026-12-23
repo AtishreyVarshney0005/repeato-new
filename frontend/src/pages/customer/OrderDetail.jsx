@@ -1,5 +1,6 @@
+import { useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Armchair, BadgeCheck, CalendarDays, Check, ChefHat, CircleCheck, Coins, Flag, Gift, MapPin, Phone, Printer, RotateCcw, ShoppingBag, Star, Store, Truck, Wallet, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Armchair, BadgeCheck, CalendarDays, Check, ChefHat, CircleCheck, Coins, Flag, Gift, MapPin, Phone, Printer, RotateCcw, ShoppingBag, Store, Truck, Wallet, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, StatusBadge, VegMark, cx } from '../../components/ui/index.jsx';
 import { Cover, getRestaurantImage } from '../../components/RestaurantBits.jsx';
@@ -7,14 +8,32 @@ import { useToast } from '../../components/ui/Toast.jsx';
 import { inr, dateTime, MODE_LABEL, PAY_LABEL, ORDER_STATUS } from '../../lib/format.js';
 import { useReorder } from './useReorder.js';
 import BillSummary from './BillSummary.jsx';
+import OrderReviewForm from './OrderReviewForm.jsx';
 
 export default function OrderDetail() {
   const { id } = useParams();
-  const { db, rateOrder, updateOrderStatus } = useStore();
+  const { db, refreshOrder, submitOrderReview, updateOrderStatus } = useStore();
   const nav = useNavigate();
   const toast = useToast();
   const reorder = useReorder();
   const o = db.orders.find((x) => x.id === id);
+
+  useEffect(() => {
+    if (!o?.apiManaged) return undefined;
+    let active = true;
+    refreshOrder(id).then((result) => {
+      if (active && result.error) toast(result.error, 'error');
+    });
+    return () => { active = false; };
+  }, [id, o?.apiManaged, refreshOrder, toast]);
+
+  const handleReviewSubmit = async (review) => {
+    const result = await submitOrderReview(id, review);
+    if (result.error) return result;
+    toast('Thanks for reviewing your restaurant, Repeato, and food!');
+    return result;
+  };
+
   if (!o) return <Navigate to="/app/orders" replace />;
   const r = db.restaurants.find((x) => x.id === o.restaurantId);
   const flow = o.mode === 'delivery' ? ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery', 'completed'] : ['placed', 'accepted', 'preparing', 'ready', 'completed'];
@@ -38,6 +57,18 @@ export default function OrderDetail() {
           </div>
         </div>
       </section>
+
+      {o.status === 'completed' && o.apiManaged && (
+        o.reviewSubmitted ? (
+          <Card className="flex items-center gap-3 rounded-[24px] border border-emerald-100 bg-emerald-50/80 p-4">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-600"><Check size={20} /></span>
+            <div>
+              <h2 className="font-extrabold text-emerald-900">Thanks for your review</h2>
+              <p className="mt-0.5 text-sm text-emerald-800">Your restaurant, Repeato, and food ratings have been saved.</p>
+            </div>
+          </Card>
+        ) : <OrderReviewForm key={o.id} order={o} onSubmit={handleReviewSubmit} />
+      )}
 
       {o.status !== 'cancelled' ? (
         <Card className="overflow-hidden rounded-[24px] border border-orange-100/80 bg-white/95 p-4 shadow-[0_10px_28px_rgba(74,49,28,0.07)] sm:p-6">
@@ -75,7 +106,9 @@ export default function OrderDetail() {
               <Button size="sm" variant="outline" icon={X} onClick={async () => {
                 const result = await updateOrderStatus(o.id, 'cancelled');
                 if (result.error) return toast(result.error, 'error');
-                toast('Order cancelled. Any payment will be refunded in 3–5 days.', 'info');
+                toast(o.bill.walletUsed > 0
+                  ? `Order cancelled. ${inr(o.bill.walletUsed)} wallet refund pending; it will be credited within 10 minutes.`
+                  : 'Order cancelled. Any payment will be refunded in 3–5 days.', 'info');
               }}>Cancel</Button>
             </div>
           )}
@@ -84,6 +117,11 @@ export default function OrderDetail() {
         <Card className="flex items-center gap-3 rounded-[24px] border border-red-100 bg-red-50/80 p-4">
           <StatusBadge status={o.status} />
           <span className="text-sm text-red-800">This order was cancelled.</span>
+          {o.walletRefund && (
+            <span className={`ml-auto text-sm font-bold ${o.walletRefund.status === 'successful' ? 'text-emerald-700' : 'text-amber-700'}`}>
+              {o.walletRefund.status === 'successful' ? 'Refund Successful.' : 'Refund Pending'} · {inr(o.walletRefund.amount)}
+            </span>
+          )}
         </Card>
       )}
 
@@ -153,30 +191,15 @@ export default function OrderDetail() {
             </Card>
           )}
 
-          <Card className="rounded-[24px] border border-orange-100/80 bg-white/95 p-4 shadow-[0_8px_24px_rgba(74,49,28,0.06)] sm:p-5 print:hidden">
-            <h2 className="font-extrabold text-[#171513]">{o.rating ? 'Your rating' : 'Need Help?'}</h2>
-            {o.status === 'completed' ? (
-              <>
-                <p className="mt-1 text-xs text-gray-600">Rate your experience</p>
-                <div className="mt-2 flex gap-1">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button key={n} onClick={async () => {
-                      const result = await rateOrder(o.id, n);
-                      if (result.error) return toast(result.error, 'error');
-                      toast('Thanks for the feedback!');
-                    }} aria-label={`${n} stars`}>
-                      <Star size={25} className={n <= (o.rating || 0) ? 'fill-amber-400 text-amber-400' : 'text-gray-300'} />
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : (
+          {o.status !== 'completed' && (
+            <Card className="rounded-[24px] border border-orange-100/80 bg-white/95 p-4 shadow-[0_8px_24px_rgba(74,49,28,0.06)] sm:p-5 print:hidden">
+              <h2 className="font-extrabold text-[#171513]">Need Help?</h2>
               <div className="mt-2 flex items-center justify-between gap-3">
                 <span className="text-xs text-gray-600">Questions about your order?</span>
                 {r?.phone && <a href={`tel:${r.phone}`} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-orange-300 px-3 text-xs font-bold text-brand-600 transition hover:bg-orange-50"><Phone size={14} />Call restaurant</a>}
               </div>
-            )}
-          </Card>
+            </Card>
+          )}
 
           <div className="grid gap-2 print:hidden">
             {o.status === 'completed' && <Button icon={RotateCcw} onClick={() => reorder(o)}>Reorder</Button>}

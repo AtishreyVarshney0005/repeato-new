@@ -64,7 +64,7 @@ export default function RDashboard() {
   const metrics = [
     { icon: IndianRupee, label: 'Revenue', value: inr(stats.rev, { decimals: 0 }), delta: stats.revDelta, note: `AOV ${inr(stats.aov, { decimals: 0 })}` },
     { icon: ShoppingBag, label: 'Orders', value: stats.count, delta: stats.countDelta },
-    { icon: Repeat, label: 'Repeat customer rate', value: `${stats.repeatRate}%`, note: `${customers.length} loyalty members` },
+    { icon: Repeat, label: 'Repeat customer rate', value: `${stats.repeatRate}%`, note: `${customers.length} customers` },
     { icon: Coins, label: 'Coins issued / redeemed', value: `${compact(stats.coinsIssued)} / ${compact(stats.coinsRedeemed)}` },
   ];
   const channelData = stats.byMode.some((channel) => channel.orders > 0)

@@ -1,2 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /app
+Disallow: /restaurant
+Disallow: /admin
+
+Sitemap: https://repeato.online/sitemap.xml

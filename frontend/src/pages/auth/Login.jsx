@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, Store, UserRound } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, ArrowRight, Store } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Input } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
@@ -76,26 +76,6 @@ export default function Login() {
       </form>
 
       <p className="mt-6 text-center text-sm text-muted">Don&apos;t have an account? <Link to={restaurantMode ? '/signup?role=restaurant' : '/signup'} className="font-semibold text-brand-600">{restaurantMode ? 'Register as a partner' : 'Register'}</Link></p>
-
-      <div className="mt-6 rounded-2xl border border-orange-100 bg-gradient-to-r from-orange-50 to-rose-50 p-3">
-        <div className="mb-2 text-xs font-semibold text-brand-700">Choose login type</div>
-        <div className="grid grid-cols-2 gap-2">
-          <Link
-            to="/login"
-            aria-current={restaurantMode ? undefined : 'page'}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ${restaurantMode ? 'bg-white text-ink shadow-sm hover:bg-orange-100' : 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md shadow-orange-500/20'}`}
-          >
-            <UserRound size={14} /> Customer login
-          </Link>
-          <Link
-            to="/login?role=restaurant"
-            aria-current={restaurantMode ? 'page' : undefined}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ${restaurantMode ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md shadow-orange-500/20' : 'bg-white text-ink shadow-sm hover:bg-orange-100'}`}
-          >
-            <Store size={14} /> Restaurant login
-          </Link>
-        </div>
-      </div>
 
     </AuthShell>
   );

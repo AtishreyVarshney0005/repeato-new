@@ -65,17 +65,22 @@ function LoopStepSlideshow({ images }) {
     };
   }, [images.length]);
 
+  const previousSlideIndex = (slideIndex - 1 + images.length) % images.length;
+  const nextSlideIndex = (slideIndex + 1) % images.length;
+
   return (
     <div ref={slideshowRef} aria-hidden="true" className="how-step-slideshow relative mt-8 aspect-[16/10] overflow-hidden rounded-2xl bg-orange-50">
       {images.map((image, imageIndex) => (
-        <img
-          key={image}
-          src={image}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${imageIndex === slideIndex ? 'opacity-100' : 'opacity-0'}`}
-        />
+        (imageIndex === slideIndex || imageIndex === previousSlideIndex || imageIndex === nextSlideIndex) && (
+          <img
+            key={image}
+            src={image}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${imageIndex === slideIndex ? 'opacity-100' : 'opacity-0'}`}
+          />
+        )
       ))}
     </div>
   );
@@ -189,6 +194,7 @@ export default function Landing() {
           <DeferredVideo
             className="absolute inset-0 z-0 h-full w-full object-contain md:object-cover"
             src={heroVideo}
+            poster={howLoopBackground}
             autoPlay
             muted
             loop
@@ -208,8 +214,7 @@ export default function Landing() {
             src={whyChooseBackground}
             alt=""
             aria-hidden="true"
-            loading="eager"
-            fetchPriority="high"
+            loading="lazy"
             decoding="async"
             className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-45"
           />
@@ -329,7 +334,7 @@ export default function Landing() {
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-bold text-ink">Analytics overview</p>
-                  <p className="mt-0.5 truncate text-xs text-muted">The Brew House</p>
+                  <p className="mt-0.5 truncate text-xs text-muted">Your restaurant</p>
                 </div>
               </div>
               <span className="shrink-0 rounded-full border border-orange-100 bg-orange-50 px-2.5 py-1.5 text-[10px] font-semibold text-brand-700 sm:text-xs">Last 30 days</span>

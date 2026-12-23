@@ -44,7 +44,10 @@ const AUsers = lazy(() => import('./pages/admin/Users.jsx'));
 const AUserDetail = lazy(() => import('./pages/admin/UserDetail.jsx'));
 const AOrders = lazy(() => import('./pages/admin/Orders.jsx'));
 const ATransactions = lazy(() => import('./pages/admin/Transactions.jsx'));
+const ASales = lazy(() => import('./pages/admin/Sales.jsx'));
+const ARestaurantSales = lazy(() => import('./pages/admin/RestaurantSales.jsx'));
 const ACampaigns = lazy(() => import('./pages/admin/Campaigns.jsx'));
+const AReviews = lazy(() => import('./pages/admin/Reviews.jsx'));
 const AAudit = lazy(() => import('./pages/admin/AuditLogs.jsx'));
 const ASettings = lazy(() => import('./pages/admin/Settings.jsx'));
 const APages = lazy(() => import('./pages/admin/AppPages.jsx'));
@@ -202,7 +205,10 @@ export default function App() {
             <Route path="users/:id" element={<AUserDetail />} />
             <Route path="orders" element={<AOrders />} />
             <Route path="transactions" element={<ATransactions />} />
+            <Route path="sales" element={<ASales />} />
+            <Route path="sales/:restaurantId" element={<ARestaurantSales />} />
             <Route path="campaigns" element={<ACampaigns />} />
+            <Route path="reviews" element={<AReviews />} />
             <Route path="audit" element={<AAudit />} />
             <Route path="settings" element={<ASettings />} />
             <Route path="pages" element={<APages />} />

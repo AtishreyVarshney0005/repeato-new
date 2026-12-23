@@ -26,6 +26,7 @@ const orderConfirmation = (order, items) => ({
   rating: order.rating,
   createdAt: new Date(order.created_at).getTime(),
   items: items.map((item) => ({
+    orderItemId: item.id,
     itemId: item.menu_item_id,
     name: item.name,
     emoji: item.emoji,
@@ -524,18 +525,23 @@ app.get('/api/restaurant/dashboard', requireAuth, requireRole('restaurant'), asy
 
 app.get('/api/restaurant/customers', requireAuth, requireRole('restaurant'), asyncRoute(async (req, res) => {
   const [customers] = await pool.execute(
-    `SELECT u.id, u.name, u.email, u.phone,
-            COUNT(CASE WHEN o.status <> 'cancelled' THEN o.id END) AS orders,
+    `SELECT u.id, u.name, u.email, u.phone, u.created_at AS joinedAt,
+            COUNT(DISTINCT CASE WHEN o.status <> 'cancelled' THEN o.id END) AS orders,
             COALESCE(SUM(CASE WHEN o.payment_status = 'paid' AND o.status <> 'cancelled'
                               THEN o.item_total ELSE 0 END), 0) AS spend,
             MAX(o.created_at) AS lastOrder,
-            COALESCE(la.coins, 0) AS coins, COALESCE(la.visits, 0) AS visits,
-            COALESCE(la.stamps, 0) AS stamps
+            COALESCE(MAX(la.coins), 0) AS coins, COALESCE(MAX(la.visits), 0) AS visits,
+            COALESCE(MAX(la.stamps), 0) AS stamps
      FROM restaurants r JOIN orders o ON o.restaurant_id = r.id
      JOIN users u ON u.id = o.user_id
-     LEFT JOIN loyalty_accounts la ON la.user_id = u.id AND la.restaurant_id = r.id
+     LEFT JOIN (
+       SELECT la.user_id, SUM(la.coins) AS coins, SUM(la.visits) AS visits, SUM(la.stamps) AS stamps
+       FROM loyalty_accounts la JOIN restaurants owned ON owned.id = la.restaurant_id
+       WHERE owned.owner_id = ?
+       GROUP BY la.user_id
+     ) la ON la.user_id = u.id
      WHERE r.owner_id = ? GROUP BY u.id ORDER BY lastOrder DESC LIMIT 200`,
-    [req.user.id],
+    [req.user.id, req.user.id],
   );
   res.json({ customers });
 }));
@@ -644,41 +650,115 @@ app.patch('/api/campaigns/:campaignId', requireAuth, requireRole('restaurant', '
   res.json({ ok: true });
 }));
 
+const adminOrdersQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(200),
+  q: z.string().trim().max(120).default(''),
+  restaurantId: z.string().trim().min(1).max(36).optional(),
+  status: z.enum(['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery', 'completed', 'cancelled']).optional(),
+  mode: z.enum(['dine-in', 'delivery', 'takeaway']).optional(),
+});
+
 app.get('/api/orders', requireAuth, asyncRoute(async (req, res) => {
-  let sql = `SELECT o.*, r.name AS restaurant_name, r.type AS restaurant_type,
+  const isAdmin = req.user.role === 'admin';
+  const pagination = isAdmin
+    ? validate(adminOrdersQuerySchema, req.query)
+    : { page: 1, limit: 200, q: '', restaurantId: undefined, status: undefined, mode: undefined };
+  const conditions = [];
+  const values = [];
+  if (req.user.role === 'customer') {
+    conditions.push('o.user_id = ?');
+    values.push(req.user.id);
+  } else if (req.user.role === 'restaurant') {
+    conditions.push('o.restaurant_id IN (SELECT id FROM restaurants WHERE owner_id = ?)');
+    values.push(req.user.id);
+  } else if (isAdmin) {
+    if (pagination.q) {
+      conditions.push("LOWER(CONCAT_WS(' ', o.id, u.name, u.email)) LIKE ?");
+      values.push(`%${pagination.q.toLowerCase()}%`);
+    }
+    if (pagination.restaurantId) {
+      conditions.push('o.restaurant_id = ?');
+      values.push(pagination.restaurantId);
+    }
+    if (pagination.status) {
+      conditions.push('o.status = ?');
+      values.push(pagination.status);
+    }
+    if (pagination.mode) {
+      conditions.push('o.mode = ?');
+      values.push(pagination.mode);
+    }
+  }
+  const whereSql = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+  const sql = `SELECT o.*, u.name AS customer_name, u.email AS customer_email,
+                    r.name AS restaurant_name, r.type AS restaurant_type,
                     r.area AS restaurant_area, r.city AS restaurant_city, r.rating AS restaurant_rating,
                     r.rating_count AS restaurant_rating_count, r.emoji AS restaurant_emoji,
                     r.cover AS restaurant_cover, r.cost_for_two AS restaurant_cost_for_two,
                     r.eta AS restaurant_eta, r.status AS restaurant_status,
                     r.phone AS restaurant_phone, r.address AS restaurant_address,
-                    r.settings AS restaurant_settings
-             FROM orders o JOIN restaurants r ON r.id = o.restaurant_id`;
-  const values = [];
-  if (req.user.role === 'customer') {
-    sql += ' WHERE user_id = ?';
-    values.push(req.user.id);
-  } else if (req.user.role === 'restaurant') {
-    sql += ' WHERE restaurant_id IN (SELECT id FROM restaurants WHERE owner_id = ?)';
-    values.push(req.user.id);
-  }
-  sql += ' ORDER BY created_at DESC LIMIT 200';
-  const [orders] = await pool.execute(sql, values);
+                    r.settings AS restaurant_settings,
+                    wr.amount AS wallet_refund_amount, wr.status AS wallet_refund_status,
+                    wr.created_at AS wallet_refund_created_at, wr.credited_at AS wallet_refund_credited_at,
+                    rr.id AS restaurant_review_id, rr.rating AS restaurant_review_rating,
+                    rr.feedback AS restaurant_review_feedback, pr.id AS platform_review_id
+             FROM orders o
+             JOIN users u ON u.id = o.user_id
+             JOIN restaurants r ON r.id = o.restaurant_id
+             LEFT JOIN wallet_refunds wr ON wr.order_id = o.id
+             LEFT JOIN restaurant_reviews rr ON rr.order_id = o.id
+             LEFT JOIN platform_reviews pr ON pr.order_id = o.id${whereSql}
+             ORDER BY o.created_at DESC, o.id DESC
+             LIMIT ? OFFSET ?`;
+  const [[orders], [countRows]] = await Promise.all([
+    pool.execute(sql, [...values, pagination.limit, (pagination.page - 1) * pagination.limit]),
+    pool.execute(
+      `SELECT COUNT(*) AS total
+       FROM orders o JOIN users u ON u.id = o.user_id${whereSql}`,
+      values,
+    ),
+  ]);
   const ids = orders.map((order) => order.id);
   let itemRows = [];
   if (ids.length) {
     const marks = ids.map(() => '?').join(',');
-    [itemRows] = await pool.execute(`SELECT * FROM order_items WHERE order_id IN (${marks})`, ids);
+    [itemRows] = await pool.execute(
+      `SELECT oi.*, fr.rating AS review_rating, fr.feedback AS review_feedback
+       FROM order_items oi
+       LEFT JOIN food_reviews fr ON fr.order_item_id = oi.id
+       WHERE oi.order_id IN (${marks})`,
+      ids,
+    );
   }
   const itemsByOrder = new Map();
   for (const item of itemRows) {
     const list = itemsByOrder.get(item.order_id) || [];
-    list.push({ itemId: item.menu_item_id, name: item.name, emoji: item.emoji, qty: item.quantity, price: item.unit_price, veg: Boolean(item.veg) });
+    list.push({
+      orderItemId: item.id,
+      itemId: item.menu_item_id,
+      name: item.name,
+      emoji: item.emoji,
+      qty: item.quantity,
+      price: item.unit_price,
+      veg: Boolean(item.veg),
+      ...(req.user.role === 'customer' && item.review_rating != null
+        ? { review: { rating: Number(item.review_rating), feedback: item.review_feedback } }
+        : {}),
+    });
     itemsByOrder.set(item.order_id, list);
   }
   res.json({ orders: orders.map((order) => ({
     id: order.id, userId: order.user_id, restaurantId: order.restaurant_id, mode: order.mode,
     table: order.table_number, address: order.delivery_address, note: order.note, status: order.status,
+    customerName: order.customer_name, customerEmail: order.customer_email,
     rating: order.rating,
+    ...(req.user.role === 'customer' ? {
+      reviewSubmitted: Boolean(order.platform_review_id),
+      restaurantReview: order.restaurant_review_id
+        ? { rating: Number(order.restaurant_review_rating), feedback: order.restaurant_review_feedback }
+        : null,
+    } : {}),
     restaurantName: order.restaurant_name,
     restaurant: {
       id: order.restaurant_id, name: order.restaurant_name, type: order.restaurant_type,
@@ -699,7 +779,13 @@ app.get('/api/orders', requireAuth, asyncRoute(async (req, res) => {
     },
     payment: { method: order.payment_method, status: order.payment_status, txnId: order.transaction_id },
     rewards: json(order.rewards),
-  })) });
+    walletRefund: order.wallet_refund_status ? {
+      amount: Number(order.wallet_refund_amount),
+      status: order.wallet_refund_status,
+      createdAt: new Date(order.wallet_refund_created_at).getTime(),
+      creditedAt: order.wallet_refund_credited_at ? new Date(order.wallet_refund_credited_at).getTime() : null,
+    } : null,
+  })), total: Number(countRows[0].total), page: pagination.page, limit: pagination.limit });
 }));
 
 app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
@@ -892,6 +978,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
 }));
 
 app.get('/api/orders/:orderId', requireAuth, asyncRoute(async (req, res) => {
+  const includeReviewDetails = req.user.role === 'customer';
   let access = '1 = 1';
   const values = [req.params.orderId];
   if (req.user.role === 'customer') {
@@ -908,16 +995,27 @@ app.get('/api/orders/:orderId', requireAuth, asyncRoute(async (req, res) => {
             r.cover AS restaurant_cover, r.cost_for_two AS restaurant_cost_for_two,
             r.eta AS restaurant_eta, r.status AS restaurant_status,
             r.phone AS restaurant_phone, r.address AS restaurant_address,
-            r.settings AS restaurant_settings
+            r.settings AS restaurant_settings,
+            wr.amount AS wallet_refund_amount, wr.status AS wallet_refund_status,
+            wr.created_at AS wallet_refund_created_at, wr.credited_at AS wallet_refund_credited_at,
+            rr.id AS restaurant_review_id, rr.rating AS restaurant_review_rating,
+            rr.feedback AS restaurant_review_feedback, pr.id AS platform_review_id
      FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+     LEFT JOIN wallet_refunds wr ON wr.order_id = o.id
+     LEFT JOIN restaurant_reviews rr ON rr.order_id = o.id
+     LEFT JOIN platform_reviews pr ON pr.order_id = o.id
      WHERE o.id = ? AND ${access} LIMIT 1`,
     values,
   );
   const order = rows[0];
   if (!order) throw fail(404, 'Order not found');
   const [items] = await pool.execute(
-    `SELECT menu_item_id AS itemId, name, emoji, quantity AS qty, unit_price AS price, veg
-     FROM order_items WHERE order_id = ? ORDER BY name`,
+    `SELECT oi.id AS orderItemId, oi.menu_item_id AS itemId, oi.name, oi.emoji,
+            oi.quantity AS qty, oi.unit_price AS price, oi.veg,
+            fr.rating AS review_rating, fr.feedback AS review_feedback
+     FROM order_items oi
+     LEFT JOIN food_reviews fr ON fr.order_item_id = oi.id
+     WHERE oi.order_id = ? ORDER BY oi.name`,
     [order.id],
   );
   res.json({
@@ -941,8 +1039,25 @@ app.get('/api/orders/:orderId', requireAuth, asyncRoute(async (req, res) => {
       note: order.note,
       status: order.status,
       rating: order.rating,
+      ...(includeReviewDetails ? {
+        reviewSubmitted: Boolean(order.platform_review_id),
+        restaurantReview: order.restaurant_review_id
+          ? { rating: Number(order.restaurant_review_rating), feedback: order.restaurant_review_feedback }
+          : null,
+      } : {}),
       createdAt: new Date(order.created_at).getTime(),
-      items: items.map((item) => ({ ...item, veg: Boolean(item.veg) })),
+      items: items.map((item) => ({
+        orderItemId: item.orderItemId,
+        itemId: item.itemId,
+        name: item.name,
+        emoji: item.emoji,
+        qty: item.qty,
+        price: item.price,
+        veg: Boolean(item.veg),
+        ...(includeReviewDetails && item.review_rating != null
+          ? { review: { rating: Number(item.review_rating), feedback: item.review_feedback } }
+          : {}),
+      })),
       bill: {
         itemTotal: order.item_total,
         couponDiscount: order.coupon_discount,
@@ -959,9 +1074,26 @@ app.get('/api/orders/:orderId', requireAuth, asyncRoute(async (req, res) => {
       },
       payment: { method: order.payment_method, status: order.payment_status, txnId: order.transaction_id },
       rewards: json(order.rewards),
+      walletRefund: order.wallet_refund_status ? {
+        amount: Number(order.wallet_refund_amount),
+        status: order.wallet_refund_status,
+        createdAt: new Date(order.wallet_refund_created_at).getTime(),
+        creditedAt: order.wallet_refund_credited_at ? new Date(order.wallet_refund_credited_at).getTime() : null,
+      } : null,
     },
   });
 }));
+
+async function refreshRestaurantRating(connection, restaurantId) {
+  const [aggregates] = await connection.execute(
+    'SELECT ROUND(AVG(rating), 2) AS rating, COUNT(*) AS ratingCount FROM restaurant_reviews WHERE restaurant_id = ?',
+    [restaurantId],
+  );
+  await connection.execute(
+    'UPDATE restaurants SET rating = ?, rating_count = ? WHERE id = ?',
+    [Number(aggregates[0].rating || 0), Number(aggregates[0].ratingCount), restaurantId],
+  );
+}
 
 app.post('/api/orders/:orderId/rating', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
   const { rating } = validate(z.object({ rating: z.number().int().min(1).max(5) }), req.body);
@@ -976,15 +1108,18 @@ app.post('/api/orders/:orderId/rating', requireAuth, requireRole('customer'), as
     if (!order) throw fail(404, 'Order not found');
     if (order.status !== 'completed') throw fail(409, 'Only completed orders can be rated');
     if (order.rating !== null) throw fail(409, 'This order has already been rated');
-    await connection.execute('UPDATE orders SET rating = ? WHERE id = ?', [rating, order.id]);
-    const [aggregates] = await connection.execute(
-      'SELECT ROUND(AVG(rating), 2) AS rating, COUNT(*) AS ratingCount FROM orders WHERE restaurant_id = ? AND rating IS NOT NULL',
-      [order.restaurant_id],
+    const [existingReviews] = await connection.execute(
+      'SELECT id FROM restaurant_reviews WHERE order_id = ? LIMIT 1',
+      [order.id],
     );
+    if (existingReviews.length) throw fail(409, 'This order already has a restaurant review');
     await connection.execute(
-      'UPDATE restaurants SET rating = ?, rating_count = ? WHERE id = ?',
-      [aggregates[0].rating, aggregates[0].ratingCount, order.restaurant_id],
+      `INSERT INTO restaurant_reviews (id, order_id, customer_id, restaurant_id, rating, feedback)
+       VALUES (?, ?, ?, ?, ?, '')`,
+      [id(), order.id, req.user.id, order.restaurant_id, rating],
     );
+    await connection.execute('UPDATE orders SET rating = ? WHERE id = ?', [rating, order.id]);
+    await refreshRestaurantRating(connection, order.restaurant_id);
     await writeAudit(connection, req.user.id, 'order.rate', order.id);
     await connection.commit();
   } catch (error) {
@@ -994,6 +1129,105 @@ app.post('/api/orders/:orderId/rating', requireAuth, requireRole('customer'), as
     connection.release();
   }
   res.status(201).json({ rating });
+}));
+
+app.post('/api/orders/:orderId/reviews', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const categoryReviewSchema = z.object({
+    rating: z.number().int().min(1).max(5),
+    feedback: z.string().trim().max(2000).default(''),
+  }).strict();
+  const input = validate(z.object({
+    restaurant: categoryReviewSchema.nullable().optional(),
+    platform: categoryReviewSchema,
+    foodItems: z.array(z.object({
+      orderItemId: z.string().uuid(),
+      rating: z.number().int().min(1).max(5),
+      feedback: z.string().trim().max(2000).default(''),
+    }).strict()).min(1).max(50),
+  }).strict(), req.body);
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [orders] = await connection.execute(
+      'SELECT id, restaurant_id, status FROM orders WHERE id = ? AND user_id = ? FOR UPDATE',
+      [req.params.orderId, req.user.id],
+    );
+    const order = orders[0];
+    if (!order) throw fail(404, 'Order not found');
+    if (order.status !== 'completed') throw fail(409, 'Only completed orders can be reviewed');
+
+    const [orderItems] = await connection.execute(
+      'SELECT id, menu_item_id, name FROM order_items WHERE order_id = ? ORDER BY id FOR UPDATE',
+      [order.id],
+    );
+    if (!orderItems.length) throw fail(409, 'This order has no items to review');
+
+    const submittedIds = new Set(input.foodItems.map((item) => item.orderItemId));
+    if (submittedIds.size !== input.foodItems.length
+      || submittedIds.size !== orderItems.length
+      || orderItems.some((item) => !submittedIds.has(item.id))) {
+      throw fail(400, 'Submit one food rating for every item in this order');
+    }
+
+    const [existingRestaurantReviews] = await connection.execute(
+      'SELECT id FROM restaurant_reviews WHERE order_id = ? LIMIT 1',
+      [order.id],
+    );
+    const restaurantAlreadyReviewed = existingRestaurantReviews.length > 0;
+    if (restaurantAlreadyReviewed && input.restaurant) {
+      throw fail(409, 'This order already has a restaurant review');
+    }
+    if (!restaurantAlreadyReviewed && !input.restaurant) {
+      throw fail(400, 'A restaurant rating is required');
+    }
+
+    const [existingPlatformReviews] = await connection.execute(
+      'SELECT id FROM platform_reviews WHERE order_id = ? LIMIT 1',
+      [order.id],
+    );
+    if (existingPlatformReviews.length) throw fail(409, 'This order already has a platform review');
+    const [existingFoodReviews] = await connection.execute(
+      'SELECT id FROM food_reviews WHERE order_id = ? LIMIT 1',
+      [order.id],
+    );
+    if (existingFoodReviews.length) throw fail(409, 'This order already has food reviews');
+
+    if (input.restaurant) {
+      await connection.execute(
+        `INSERT INTO restaurant_reviews (id, order_id, customer_id, restaurant_id, rating, feedback)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [id(), order.id, req.user.id, order.restaurant_id, input.restaurant.rating, input.restaurant.feedback],
+      );
+      await connection.execute('UPDATE orders SET rating = ? WHERE id = ?', [input.restaurant.rating, order.id]);
+      await refreshRestaurantRating(connection, order.restaurant_id);
+    }
+    await connection.execute(
+      `INSERT INTO platform_reviews (id, order_id, customer_id, rating, feedback)
+       VALUES (?, ?, ?, ?, ?)`,
+      [id(), order.id, req.user.id, input.platform.rating, input.platform.feedback],
+    );
+
+    const submittedById = new Map(input.foodItems.map((item) => [item.orderItemId, item]));
+    for (const item of orderItems) {
+      const review = submittedById.get(item.id);
+      await connection.execute(
+        `INSERT INTO food_reviews
+         (id, order_id, order_item_id, customer_id, restaurant_id, menu_item_id, product_name, rating, feedback)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id(), order.id, item.id, req.user.id, order.restaurant_id, item.menu_item_id, item.name, review.rating, review.feedback],
+      );
+    }
+
+    await writeAudit(connection, req.user.id, 'order.review', order.id);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  res.status(201).json({ ok: true });
 }));
 
 function round(value) {
@@ -1097,7 +1331,13 @@ app.patch('/api/orders/:orderId/status', requireAuth, requireRole('customer', 'r
       );
     }
     if (input.status === 'cancelled') {
-      await connection.execute('UPDATE users SET wallet = wallet + ? WHERE id = ?', [order.wallet_used, order.user_id]);
+      if (Number(order.wallet_used) > 0) {
+        await connection.execute(
+          `INSERT INTO wallet_refunds (id, order_id, user_id, amount, status)
+           VALUES (?, ?, ?, ?, 'pending')`,
+          [id(), order.id, order.user_id, order.wallet_used],
+        );
+      }
       if (order.coins_redeemed > 0) {
         await connection.execute(
           'UPDATE loyalty_accounts SET coins = coins + ? WHERE user_id = ? AND restaurant_id = ?',
@@ -1117,6 +1357,43 @@ app.patch('/api/orders/:orderId/status', requireAuth, requireRole('customer', 'r
   res.json({ ok: true, status: input.status });
 }));
 
+async function processPendingWalletRefunds() {
+  const [refunds] = await pool.execute(
+    "SELECT id FROM wallet_refunds WHERE status = 'pending' ORDER BY created_at LIMIT 50",
+  );
+  for (const refund of refunds) {
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [rows] = await connection.execute(
+        "SELECT id, user_id, amount FROM wallet_refunds WHERE id = ? AND status = 'pending' FOR UPDATE",
+        [refund.id],
+      );
+      const pending = rows[0];
+      if (!pending) {
+        await connection.commit();
+        continue;
+      }
+      const [credit] = await connection.execute(
+        'UPDATE users SET wallet = wallet + ? WHERE id = ?',
+        [pending.amount, pending.user_id],
+      );
+      if (credit.affectedRows !== 1) throw new Error(`Wallet refund ${pending.id} has no matching user`);
+      const [update] = await connection.execute(
+        "UPDATE wallet_refunds SET status = 'successful', credited_at = NOW() WHERE id = ? AND status = 'pending'",
+        [pending.id],
+      );
+      if (update.affectedRows !== 1) throw new Error(`Wallet refund ${pending.id} could not be marked successful`);
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+}
+
 app.get('/api/notifications', requireAuth, asyncRoute(async (req, res) => {
   const [notifications] = await pool.execute(
     'SELECT id, title, body, is_read AS `read`, created_at AS `at` FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100',
@@ -1130,23 +1407,661 @@ app.patch('/api/notifications/read', requireAuth, asyncRoute(async (req, res) =>
   res.json({ ok: true });
 }));
 
-app.get('/api/admin/dashboard', requireAuth, requireRole('admin'), asyncRoute(async (_req, res) => {
-  const [userRows] = await pool.execute(
-    `SELECT COUNT(*) AS users, COALESCE(SUM(status = 'active'), 0) AS activeUsers FROM users`,
+const salesDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}, 'Invalid date');
+const salesFilterShape = z.object({
+  from: salesDateSchema.optional(),
+  to: salesDateSchema.optional(),
+  restaurantId: z.string().min(1).max(36).optional(),
+});
+const validateSalesRange = (filters) => !filters.from || !filters.to || filters.from <= filters.to;
+const salesFilterSchema = salesFilterShape.refine(validateSalesRange, {
+  message: 'The start date must not be after the end date',
+});
+const salesQuerySchema = salesFilterShape.extend({
+  productPage: z.coerce.number().int().min(1).default(1),
+  productLimit: z.coerce.number().int().min(1).max(100).default(20),
+  productQuery: z.string().trim().max(120).default(''),
+  orderPage: z.coerce.number().int().min(1).default(1),
+  orderLimit: z.coerce.number().int().min(1).max(100).default(20),
+}).refine(validateSalesRange, { message: 'The start date must not be after the end date' });
+
+function salesOrderFilters(alias, filters) {
+  const clauses = [];
+  const values = [];
+  if (filters.from) {
+    clauses.push(`${alias}.created_at >= ?`);
+    values.push(`${filters.from} 00:00:00`);
+  }
+  if (filters.to) {
+    clauses.push(`${alias}.created_at < DATE_ADD(?, INTERVAL 1 DAY)`);
+    values.push(`${filters.to} 00:00:00`);
+  }
+  if (filters.restaurantId) {
+    clauses.push(`${alias}.restaurant_id = ?`);
+    values.push(filters.restaurantId);
+  }
+  return { sql: clauses.length ? ` AND ${clauses.join(' AND ')}` : '', values };
+}
+
+function salesRangeQuery(query) {
+  return validate(salesFilterSchema, {
+    ...(query.from ? { from: String(query.from) } : {}),
+    ...(query.to ? { to: String(query.to) } : {}),
+    ...(query.restaurantId ? { restaurantId: String(query.restaurantId) } : {}),
+  });
+}
+
+function configuredCommissionPct(settingsRow) {
+  const settings = settingsRow ? json(settingsRow.settings) : null;
+  const commissionPct = Number(settings?.commissionPct);
+  if (!Number.isFinite(commissionPct) || commissionPct < 0 || commissionPct > 100) {
+    throw fail(503, 'A valid platform commission rate is required to calculate Repeato fee revenue.');
+  }
+  return commissionPct;
+}
+
+app.get('/api/admin/sales', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const input = validate(salesQuerySchema, req.query);
+  const eligible = "o.status = 'completed' AND o.payment_status = 'paid'";
+  const orderFilter = salesOrderFilters('o', input);
+  const restaurantConstraint = input.restaurantId ? 'WHERE r.id = ?' : '';
+  const restaurantValues = input.restaurantId ? [input.restaurantId] : [];
+  const [[platformSettingsRows], [restaurantCountRows], [restaurantOptions]] = await Promise.all([
+    pool.execute("SELECT settings FROM platform_settings WHERE id = 'main'"),
+    pool.execute('SELECT COUNT(*) AS total FROM restaurants'),
+    pool.execute('SELECT id, name FROM restaurants ORDER BY name'),
+  ]);
+  const platformSettings = platformSettingsRows[0];
+  const commissionPct = configuredCommissionPct(platformSettings);
+  const restaurantCount = restaurantCountRows[0];
+  const [restaurantRecords] = await pool.execute(
+    `SELECT r.id, r.name, r.status,
+            COUNT(o.id) AS totalOrders,
+            COALESCE(SUM(o.status IN ('placed', 'accepted', 'preparing', 'ready', 'out_for_delivery')), 0) AS pendingOrders,
+            COALESCE(SUM(o.status = 'completed'), 0) AS completedOrders,
+            COALESCE(SUM(o.status = 'cancelled'), 0) AS cancelledOrders,
+            COALESCE(SUM(${eligible}), 0) AS eligibleCompletedOrders,
+            COALESCE(SUM(CASE WHEN ${eligible} THEN o.total ELSE 0 END), 0) AS orderValue,
+            COALESCE(SUM(CASE WHEN ${eligible} THEN o.item_total ELSE 0 END), 0) AS restaurantSales,
+            COALESCE(SUM(CASE WHEN ${eligible} THEN o.platform_fee ELSE 0 END), 0) AS platformFees,
+            COALESCE(SUM(CASE WHEN ${eligible} THEN order_items_summary.items_sold ELSE 0 END), 0) AS totalItemsSold
+     FROM restaurants r
+     LEFT JOIN orders o ON o.restaurant_id = r.id${orderFilter.sql}
+     LEFT JOIN (
+       SELECT order_id, SUM(quantity) AS items_sold
+       FROM order_items GROUP BY order_id
+     ) order_items_summary ON order_items_summary.order_id = o.id
+     ${restaurantConstraint}
+     GROUP BY r.id, r.name, r.status
+     ORDER BY orderValue DESC, r.name`,
+    [...orderFilter.values, ...restaurantValues],
   );
+  const restaurants = restaurantRecords.map((row) => {
+    const eligibleCompletedOrders = Number(row.eligibleCompletedOrders);
+    const restaurantSales = Number(row.restaurantSales);
+    return {
+      ...row,
+      totalOrders: Number(row.totalOrders),
+      pendingOrders: Number(row.pendingOrders),
+      completedOrders: Number(row.completedOrders),
+      cancelledOrders: Number(row.cancelledOrders),
+      eligibleCompletedOrders,
+      orderValue: Number(row.orderValue),
+      restaurantSales,
+      platformFees: Number(row.platformFees),
+      platformRevenue: Number(row.platformFees) + (restaurantSales * commissionPct) / 100,
+      totalItemsSold: Number(row.totalItemsSold),
+      averageOrderValue: eligibleCompletedOrders ? Number(row.orderValue) / eligibleCompletedOrders : 0,
+    };
+  });
+  const totals = restaurants.reduce((result, restaurant) => ({
+    totalOrders: result.totalOrders + restaurant.totalOrders,
+    pendingOrders: result.pendingOrders + restaurant.pendingOrders,
+    completedOrders: result.completedOrders + restaurant.completedOrders,
+    cancelledOrders: result.cancelledOrders + restaurant.cancelledOrders,
+    eligibleCompletedOrders: result.eligibleCompletedOrders + restaurant.eligibleCompletedOrders,
+    orderValue: result.orderValue + restaurant.orderValue,
+    restaurantSales: result.restaurantSales + restaurant.restaurantSales,
+    platformRevenue: result.platformRevenue + restaurant.platformRevenue,
+    totalItemsSold: result.totalItemsSold + restaurant.totalItemsSold,
+  }), {
+    totalOrders: 0, pendingOrders: 0, completedOrders: 0, cancelledOrders: 0,
+    eligibleCompletedOrders: 0, orderValue: 0, restaurantSales: 0, platformRevenue: 0, totalItemsSold: 0,
+  });
+  const mostSellingRestaurant = restaurants.reduce(
+    (best, restaurant) => restaurant.restaurantSales > (best?.restaurantSales || 0) ? restaurant : best,
+    null,
+  );
+
+  const productFilter = salesOrderFilters('o', input);
+  const productSearch = input.productQuery
+    ? ' AND (oi.name LIKE ? OR r.name LIKE ? OR o.id LIKE ?)'
+    : '';
+  const productSearchValues = input.productQuery
+    ? [`%${input.productQuery}%`, `%${input.productQuery}%`, `%${input.productQuery}%`]
+    : [];
+  const productWhere = `WHERE ${eligible}${productFilter.sql}${productSearch}`;
+  const [
+    [productCountRows],
+    [products],
+    [topProducts],
+    [dailySalesDescending],
+    [weeklySalesDescending],
+    [monthlySalesDescending],
+    [statusRows],
+  ] = await Promise.all([
+    pool.execute(
+      `SELECT COUNT(*) AS total
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       JOIN restaurants r ON r.id = o.restaurant_id
+       ${productWhere}`,
+      [...productFilter.values, ...productSearchValues],
+    ),
+    pool.execute(
+      `SELECT oi.id, oi.menu_item_id AS menuItemId, o.id AS orderId, oi.name AS productName,
+              oi.emoji, mi.image AS productImage, oi.quantity AS quantitySold,
+              oi.unit_price AS unitPrice, oi.quantity * oi.unit_price AS totalProductSales,
+              r.id AS restaurantId, r.name AS restaurantName, o.created_at AS orderDate
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       JOIN restaurants r ON r.id = o.restaurant_id
+       LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id
+       ${productWhere}
+       ORDER BY o.created_at DESC, oi.id
+       LIMIT ? OFFSET ?`,
+      [...productFilter.values, ...productSearchValues, input.productLimit, (input.productPage - 1) * input.productLimit],
+    ),
+    pool.execute(
+      `SELECT r.id AS restaurantId, r.name AS restaurantName,
+              COALESCE(oi.menu_item_id, CONCAT('deleted:', oi.name)) AS id,
+              oi.name AS productName, SUM(oi.quantity) AS quantitySold,
+              SUM(oi.quantity * oi.unit_price) AS totalSales
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       JOIN restaurants r ON r.id = o.restaurant_id
+       WHERE ${eligible}${orderFilter.sql}
+       GROUP BY r.id, r.name, COALESCE(oi.menu_item_id, CONCAT('deleted:', oi.name)), oi.name
+       ORDER BY quantitySold DESC, totalSales DESC, oi.name
+       LIMIT 10`,
+      orderFilter.values,
+    ),
+    pool.execute(
+      `SELECT DATE(o.created_at) AS date,
+              COUNT(*) AS orders, SUM(o.total) AS orderValue,
+              SUM(o.item_total) AS restaurantSales
+       FROM orders o
+       WHERE ${eligible}${orderFilter.sql}
+       GROUP BY DATE(o.created_at)
+       ORDER BY DATE(o.created_at) DESC LIMIT 90`,
+      orderFilter.values,
+    ),
+    pool.execute(
+      `SELECT DATE_FORMAT(MIN(o.created_at), '%x-W%v') AS week,
+              COUNT(*) AS orders, SUM(o.total) AS orderValue,
+              SUM(o.item_total) AS restaurantSales
+       FROM orders o
+       WHERE ${eligible}${orderFilter.sql}
+       GROUP BY YEARWEEK(o.created_at, 1)
+       ORDER BY YEARWEEK(o.created_at, 1) DESC LIMIT 52`,
+      orderFilter.values,
+    ),
+    pool.execute(
+      `SELECT DATE_FORMAT(o.created_at, '%Y-%m') AS month,
+              COUNT(*) AS orders, SUM(o.total) AS orderValue,
+              SUM(o.item_total) AS restaurantSales
+       FROM orders o
+       WHERE ${eligible}${orderFilter.sql}
+       GROUP BY DATE_FORMAT(o.created_at, '%Y-%m')
+       ORDER BY month DESC LIMIT 24`,
+      orderFilter.values,
+    ),
+    pool.execute(
+      `SELECT o.status, COUNT(*) AS total
+       FROM orders o WHERE 1 = 1${orderFilter.sql}
+       GROUP BY o.status ORDER BY o.status`,
+      orderFilter.values,
+    ),
+  ]);
+  const toSalesPoints = (rows, key) => rows.slice().reverse().map((row) => ({
+    [key]: row[key],
+    orders: Number(row.orders),
+    orderValue: Number(row.orderValue),
+    restaurantSales: Number(row.restaurantSales),
+  }));
+
+  res.json({
+    summary: {
+      ...totals,
+      averageOrderValue: totals.eligibleCompletedOrders ? totals.orderValue / totals.eligibleCompletedOrders : 0,
+      registeredRestaurants: Number(restaurantCount.total),
+      mostSellingRestaurant,
+      mostSellingFoodItem: topProducts[0] ? {
+        ...topProducts[0],
+        quantitySold: Number(topProducts[0].quantitySold),
+        totalSales: Number(topProducts[0].totalSales),
+      } : null,
+      commissionPct,
+    },
+    restaurants,
+    restaurantOptions,
+    products: products.map((product) => ({
+      ...product,
+      quantitySold: Number(product.quantitySold),
+      unitPrice: Number(product.unitPrice),
+      totalProductSales: Number(product.totalProductSales),
+      orderDate: new Date(product.orderDate).getTime(),
+    })),
+    productTotal: Number(productCountRows[0].total),
+    productPage: input.productPage,
+    productLimit: input.productLimit,
+    topProducts: topProducts.map((product) => ({
+      ...product,
+      quantitySold: Number(product.quantitySold),
+      totalSales: Number(product.totalSales),
+    })),
+    dailySales: toSalesPoints(dailySalesDescending, 'date'),
+    weeklySales: toSalesPoints(weeklySalesDescending, 'week'),
+    monthlySales: toSalesPoints(monthlySalesDescending, 'month'),
+    statusDistribution: statusRows.map((row) => ({ status: row.status, total: Number(row.total) })),
+  });
+}));
+
+app.get('/api/admin/sales/restaurants/:restaurantId', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const filters = salesRangeQuery(req.query);
+  const input = validate(salesQuerySchema, {
+    ...req.query,
+    restaurantId: req.params.restaurantId,
+  });
+  const eligible = "o.status = 'completed' AND o.payment_status = 'paid'";
+  const orderFilter = salesOrderFilters('o', { ...filters, restaurantId: req.params.restaurantId });
   const [restaurantRows] = await pool.execute(
-    `SELECT COUNT(*) AS restaurants, COALESCE(SUM(status = 'pending'), 0) AS pendingRestaurants,
-            COALESCE(SUM(status = 'active'), 0) AS activeRestaurants FROM restaurants`,
+    `SELECT r.id, r.name, r.type, r.cuisine, r.area, r.city, r.status, r.rating,
+            r.rating_count AS ratingCount, r.emoji, r.cover, r.phone, r.address,
+            r.joined_at AS joinedAt, u.name AS ownerName, u.email AS ownerEmail
+     FROM restaurants r JOIN users u ON u.id = r.owner_id
+     WHERE r.id = ? LIMIT 1`,
+    [req.params.restaurantId],
   );
-  const [orderRows] = await pool.execute(
-    `SELECT COUNT(*) AS orders, COALESCE(SUM(status = 'placed'), 0) AS newOrders,
-            COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN payable ELSE 0 END), 0) AS revenue
-     FROM orders`,
+  const restaurant = restaurantRows[0];
+  if (!restaurant) throw fail(404, 'Restaurant not found');
+
+  const [
+    [summaryRows],
+    [platformSettingsRows],
+    [itemCountRows],
+    [bestSellingProducts],
+    [dailySalesDescending],
+    [monthlySalesDescending],
+    [reviewSummaryRows],
+    [reviews],
+    [orderCountRows],
+    [orders],
+  ] = await Promise.all([
+    pool.execute(
+      `SELECT COUNT(*) AS totalOrders,
+              COALESCE(SUM(o.status IN ('placed', 'accepted', 'preparing', 'ready', 'out_for_delivery')), 0) AS pendingOrders,
+              COALESCE(SUM(o.status = 'completed'), 0) AS completedOrders,
+              COALESCE(SUM(o.status = 'cancelled'), 0) AS cancelledOrders,
+              COALESCE(SUM(${eligible}), 0) AS eligibleCompletedOrders,
+              COALESCE(SUM(CASE WHEN ${eligible} THEN o.total ELSE 0 END), 0) AS orderValue,
+              COALESCE(SUM(CASE WHEN ${eligible} THEN o.item_total ELSE 0 END), 0) AS restaurantSales,
+              COALESCE(SUM(CASE WHEN ${eligible} THEN o.platform_fee ELSE 0 END), 0) AS platformFees
+       FROM orders o WHERE 1 = 1${orderFilter.sql}`,
+      orderFilter.values,
+    ),
+    pool.execute("SELECT settings FROM platform_settings WHERE id = 'main'"),
+    pool.execute(
+      `SELECT COALESCE(SUM(oi.quantity), 0) AS totalItemsSold
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       WHERE ${eligible}${orderFilter.sql}`,
+      orderFilter.values,
+    ),
+    pool.execute(
+      `SELECT COALESCE(oi.menu_item_id, CONCAT('deleted:', oi.name)) AS id,
+              oi.menu_item_id AS menuItemId, oi.name AS productName, oi.emoji,
+              MAX(mi.image) AS productImage, SUM(oi.quantity) AS quantitySold,
+              SUM(oi.quantity * oi.unit_price) AS totalSales,
+              AVG(oi.unit_price) AS averageUnitPrice
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id
+       WHERE ${eligible}${orderFilter.sql}
+       GROUP BY COALESCE(oi.menu_item_id, CONCAT('deleted:', oi.name)), oi.menu_item_id,
+                oi.name, oi.emoji
+       ORDER BY quantitySold DESC, totalSales DESC LIMIT 10`,
+      orderFilter.values,
+    ),
+    pool.execute(
+      `SELECT DATE(o.created_at) AS date,
+              COUNT(*) AS orders, SUM(o.total) AS orderValue,
+              SUM(o.item_total) AS restaurantSales
+       FROM orders o WHERE ${eligible}${orderFilter.sql}
+       GROUP BY DATE(o.created_at) ORDER BY DATE(o.created_at) DESC LIMIT 90`,
+      orderFilter.values,
+    ),
+    pool.execute(
+      `SELECT DATE_FORMAT(o.created_at, '%Y-%m') AS month,
+              COUNT(*) AS orders, SUM(o.total) AS orderValue,
+              SUM(o.item_total) AS restaurantSales
+       FROM orders o WHERE ${eligible}${orderFilter.sql}
+       GROUP BY DATE_FORMAT(o.created_at, '%Y-%m') ORDER BY month DESC LIMIT 24`,
+      orderFilter.values,
+    ),
+    pool.execute(
+      `SELECT ROUND(AVG(rating), 2) AS averageRating, COUNT(*) AS reviewCount
+       FROM restaurant_reviews WHERE restaurant_id = ?`,
+      [req.params.restaurantId],
+    ),
+    pool.execute(
+      `SELECT rr.id, rr.order_id AS orderId, rr.rating, rr.feedback, rr.created_at AS createdAt,
+              u.name AS customerName
+       FROM restaurant_reviews rr JOIN users u ON u.id = rr.customer_id
+       WHERE rr.restaurant_id = ? ORDER BY rr.created_at DESC, rr.id DESC LIMIT 20`,
+      [req.params.restaurantId],
+    ),
+    pool.execute(
+      `SELECT COUNT(*) AS total FROM orders o WHERE 1 = 1${orderFilter.sql}`,
+      orderFilter.values,
+    ),
+    pool.execute(
+      `SELECT o.id, o.status, o.payment_status AS paymentStatus, o.payment_method AS paymentMethod,
+              o.item_total AS itemTotal, o.total, o.payable, o.created_at AS createdAt,
+              u.name AS customerName, u.email AS customerEmail
+       FROM orders o JOIN users u ON u.id = o.user_id
+       WHERE 1 = 1${orderFilter.sql}
+       ORDER BY o.created_at DESC, o.id DESC
+       LIMIT ? OFFSET ?`,
+      [...orderFilter.values, input.orderLimit, (input.orderPage - 1) * input.orderLimit],
+    ),
+  ]);
+  const summaryRow = summaryRows[0];
+  const platformSettings = platformSettingsRows[0];
+  const commissionPct = configuredCommissionPct(platformSettings);
+  const eligibleCompletedOrders = Number(summaryRow.eligibleCompletedOrders);
+  const restaurantSales = Number(summaryRow.restaurantSales);
+  const summary = {
+    ...summaryRow,
+    totalOrders: Number(summaryRow.totalOrders),
+    pendingOrders: Number(summaryRow.pendingOrders),
+    completedOrders: Number(summaryRow.completedOrders),
+    cancelledOrders: Number(summaryRow.cancelledOrders),
+    eligibleCompletedOrders,
+    orderValue: Number(summaryRow.orderValue),
+    restaurantSales,
+    platformRevenue: Number(summaryRow.platformFees) + (restaurantSales * commissionPct) / 100,
+    totalItemsSold: Number(itemCountRows[0].totalItemsSold),
+    averageOrderValue: eligibleCompletedOrders ? Number(summaryRow.orderValue) / eligibleCompletedOrders : 0,
+    commissionPct,
+  };
+  const reviewSummary = reviewSummaryRows[0];
+  const orderCount = orderCountRows[0];
+  const toSalesPoints = (rows, key) => rows.slice().reverse().map((row) => ({
+    [key]: row[key],
+    orders: Number(row.orders),
+    orderValue: Number(row.orderValue),
+    restaurantSales: Number(row.restaurantSales),
+  }));
+
+  res.json({
+    restaurant,
+    summary,
+    bestSellingProducts: bestSellingProducts.map((product) => ({
+      ...product,
+      quantitySold: Number(product.quantitySold),
+      totalSales: Number(product.totalSales),
+      averageUnitPrice: Number(product.averageUnitPrice),
+    })),
+    dailySales: toSalesPoints(dailySalesDescending, 'date'),
+    monthlySales: toSalesPoints(monthlySalesDescending, 'month'),
+    reviews: reviews.map((review) => ({
+      ...review,
+      rating: Number(review.rating),
+      createdAt: new Date(review.createdAt).getTime(),
+    })),
+    reviewSummary: {
+      averageRating: Number(reviewSummary.averageRating || 0),
+      reviewCount: Number(reviewSummary.reviewCount),
+    },
+    orders: orders.map((order) => ({ ...order, createdAt: new Date(order.createdAt).getTime() })),
+    orderTotal: Number(orderCount.total),
+    orderPage: input.orderPage,
+    orderLimit: input.orderLimit,
+  });
+}));
+
+app.get('/api/admin/sales/export', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const input = validate(salesFilterShape.extend({
+    kind: z.enum(['products', 'orders']),
+    search: z.string().trim().max(120).default(''),
+  }).refine(validateSalesRange, { message: 'The start date must not be after the end date' }), req.query);
+  const eligible = "o.status = 'completed' AND o.payment_status = 'paid'";
+  const orderFilter = salesOrderFilters('o', input);
+  if (input.kind === 'products') {
+    const searchFilter = input.search ? ' AND (oi.name LIKE ? OR r.name LIKE ? OR o.id LIKE ?)' : '';
+    const searchValues = input.search ? [`%${input.search}%`, `%${input.search}%`, `%${input.search}%`] : [];
+    const [rows] = await pool.execute(
+      `SELECT oi.id, o.id AS orderId, oi.name AS productName, oi.emoji,
+              oi.quantity AS quantitySold, oi.unit_price AS unitPrice,
+              oi.quantity * oi.unit_price AS totalProductSales, r.id AS restaurantId,
+              r.name AS restaurantName, o.created_at AS orderDate
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       JOIN restaurants r ON r.id = o.restaurant_id
+       WHERE ${eligible}${orderFilter.sql}${searchFilter}
+       ORDER BY o.created_at DESC, oi.id`,
+      [...orderFilter.values, ...searchValues],
+    );
+    return res.json({ rows: rows.map((row) => ({
+      ...row,
+      quantitySold: Number(row.quantitySold),
+      unitPrice: Number(row.unitPrice),
+      totalProductSales: Number(row.totalProductSales),
+      orderDate: new Date(row.orderDate).toISOString(),
+    })) });
+  }
+
+  const [rows] = await pool.execute(
+    `SELECT o.id, o.restaurant_id AS restaurantId, r.name AS restaurantName,
+            u.name AS customerName, o.status, o.payment_status AS paymentStatus,
+            o.payment_method AS paymentMethod, o.item_total AS itemTotal,
+            o.coupon_discount AS couponDiscount, o.platform_fee AS platformFee,
+            o.gst, o.total, o.payable,
+            COALESCE(item_summary.items_sold, 0) AS totalItemsSold,
+            o.created_at AS orderDate
+     FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+     JOIN users u ON u.id = o.user_id
+     LEFT JOIN (
+       SELECT order_id, SUM(quantity) AS items_sold
+       FROM order_items GROUP BY order_id
+     ) item_summary ON item_summary.order_id = o.id
+     WHERE 1 = 1${orderFilter.sql}
+     ORDER BY o.created_at DESC, o.id DESC`,
+    orderFilter.values,
   );
+  res.json({ rows: rows.map((row) => ({
+    ...row,
+    itemTotal: Number(row.itemTotal),
+    couponDiscount: Number(row.couponDiscount),
+    platformFee: Number(row.platformFee),
+    gst: Number(row.gst),
+    total: Number(row.total),
+    payable: Number(row.payable),
+    totalItemsSold: Number(row.totalItemsSold),
+    orderDate: new Date(row.orderDate).toISOString(),
+  })) });
+}));
+
+app.get('/api/admin/dashboard', requireAuth, requireRole('admin'), asyncRoute(async (_req, res) => {
+  const [
+    [userRows],
+    [restaurantRows],
+    [orderRows],
+    [gmvRows],
+    [paymentMethodRows],
+  ] = await Promise.all([
+    pool.execute(
+      `SELECT COUNT(*) AS users, COALESCE(SUM(status = 'active'), 0) AS activeUsers FROM users`,
+    ),
+    pool.execute(
+      `SELECT COUNT(*) AS restaurants, COALESCE(SUM(status = 'pending'), 0) AS pendingRestaurants,
+              COALESCE(SUM(status = 'active'), 0) AS activeRestaurants FROM restaurants`,
+    ),
+    pool.execute(
+      `SELECT COUNT(*) AS orders, COALESCE(SUM(status = 'placed'), 0) AS newOrders,
+              COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN payable ELSE 0 END), 0) AS revenue
+       FROM orders`,
+    ),
+    pool.execute(
+      `SELECT DATE(created_at) AS date, COUNT(*) AS orders, SUM(total) AS gmv
+       FROM orders
+       WHERE status = 'completed' AND payment_status = 'paid'
+         AND created_at >= DATE_SUB(CURRENT_DATE, INTERVAL 59 DAY)
+       GROUP BY DATE(created_at)
+       ORDER BY DATE(created_at)`,
+    ),
+    pool.execute(
+      `SELECT payment_method AS method, COUNT(*) AS orderCount
+       FROM orders
+       WHERE status <> 'cancelled'
+         AND created_at >= DATE_SUB(CURRENT_DATE, INTERVAL 59 DAY)
+       GROUP BY payment_method
+       ORDER BY orderCount DESC, method`,
+    ),
+  ]);
   res.json({
     users: userRows[0],
     restaurants: restaurantRows[0],
     orders: orderRows[0],
+    gmvLast60Days: gmvRows.map((row) => ({
+      date: row.date,
+      orders: Number(row.orders),
+      gmv: Number(row.gmv),
+    })),
+    paymentMethods: paymentMethodRows.map((row) => ({
+      method: row.method,
+      orderCount: Number(row.orderCount),
+    })),
+  });
+}));
+
+app.get('/api/admin/reviews', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const input = validate(z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    category: z.enum(['restaurant', 'platform', 'food']).optional(),
+    includeAverages: z.enum(['true', 'false']).default('true'),
+  }), {
+    page: req.query.page ?? 1,
+    limit: req.query.limit ?? 25,
+    ...(req.query.category ? { category: String(req.query.category) } : {}),
+    includeAverages: req.query.includeAverages ?? 'true',
+  });
+  const offset = (input.page - 1) * input.limit;
+  const categoryFilter = input.category ? ' WHERE category = ?' : '';
+  const categoryValues = input.category ? [input.category] : [];
+
+  const [[restaurantSummary]] = await pool.execute(
+    'SELECT ROUND(AVG(rating), 2) AS averageRating, COUNT(*) AS reviewCount FROM restaurant_reviews',
+  );
+  const [[platformSummary]] = await pool.execute(
+    'SELECT ROUND(AVG(rating), 2) AS averageRating, COUNT(*) AS reviewCount FROM platform_reviews',
+  );
+  const [[foodSummary]] = await pool.execute(
+    'SELECT ROUND(AVG(rating), 2) AS averageRating, COUNT(*) AS reviewCount FROM food_reviews',
+  );
+  let restaurantAverages = [];
+  let foodAverages = [];
+  if (input.includeAverages === 'true') {
+    [restaurantAverages] = await pool.execute(
+      `SELECT rr.restaurant_id AS restaurantId, r.name AS restaurantName,
+              ROUND(AVG(rr.rating), 2) AS averageRating, COUNT(*) AS reviewCount
+       FROM restaurant_reviews rr
+       JOIN restaurants r ON r.id = rr.restaurant_id
+       GROUP BY rr.restaurant_id, r.name
+       ORDER BY averageRating DESC, reviewCount DESC, restaurantName`,
+    );
+    [foodAverages] = await pool.execute(
+      `SELECT fr.menu_item_id AS menuItemId, fr.restaurant_id AS restaurantId,
+              MAX(COALESCE(mi.name, fr.product_name)) AS itemName, MAX(r.name) AS restaurantName,
+              ROUND(AVG(fr.rating), 2) AS averageRating, COUNT(*) AS reviewCount
+       FROM food_reviews fr
+       LEFT JOIN menu_items mi ON mi.id = fr.menu_item_id
+       JOIN restaurants r ON r.id = fr.restaurant_id
+       GROUP BY fr.restaurant_id,
+                CASE WHEN fr.menu_item_id IS NULL THEN CONCAT('deleted:', fr.product_name) ELSE fr.menu_item_id END
+       ORDER BY reviewCount DESC, itemName`,
+    );
+  }
+  const [countRows] = await pool.execute(
+    `SELECT COUNT(*) AS total FROM (
+       SELECT 'restaurant' AS category FROM restaurant_reviews
+       UNION ALL SELECT 'platform' AS category FROM platform_reviews
+       UNION ALL SELECT 'food' AS category FROM food_reviews
+     ) review_categories${categoryFilter}`,
+    categoryValues,
+  );
+  const [reviews] = await pool.execute(
+    `SELECT * FROM (
+       SELECT rr.id, rr.order_id AS orderId, 'restaurant' AS category, rr.rating, rr.feedback,
+              rr.created_at AS createdAt, u.name AS customerName, u.email AS customerEmail,
+              r.name AS restaurantName, NULL AS itemName
+       FROM restaurant_reviews rr
+       JOIN users u ON u.id = rr.customer_id
+       JOIN restaurants r ON r.id = rr.restaurant_id
+       UNION ALL
+       SELECT pr.id, pr.order_id AS orderId, 'platform' AS category, pr.rating, pr.feedback,
+              pr.created_at AS createdAt, u.name AS customerName, u.email AS customerEmail,
+              r.name AS restaurantName, NULL AS itemName
+       FROM platform_reviews pr
+       JOIN users u ON u.id = pr.customer_id
+       JOIN orders o ON o.id = pr.order_id
+       JOIN restaurants r ON r.id = o.restaurant_id
+       UNION ALL
+       SELECT fr.id, fr.order_id AS orderId, 'food' AS category, fr.rating, fr.feedback,
+              fr.created_at AS createdAt, u.name AS customerName, u.email AS customerEmail,
+              r.name AS restaurantName, COALESCE(mi.name, fr.product_name) AS itemName
+       FROM food_reviews fr
+       JOIN users u ON u.id = fr.customer_id
+       JOIN restaurants r ON r.id = fr.restaurant_id
+       LEFT JOIN menu_items mi ON mi.id = fr.menu_item_id
+     ) review_history${categoryFilter}
+     ORDER BY createdAt DESC, id DESC
+     LIMIT ? OFFSET ?`,
+    [...categoryValues, input.limit, offset],
+  );
+
+  const totalRestaurantReviews = Number(restaurantSummary.reviewCount);
+  const totalPlatformReviews = Number(platformSummary.reviewCount);
+  const totalFoodReviews = Number(foodSummary.reviewCount);
+  res.json({
+    summary: {
+      averageRestaurantRating: Number(restaurantSummary.averageRating || 0),
+      restaurantReviewCount: totalRestaurantReviews,
+      averagePlatformRating: Number(platformSummary.averageRating || 0),
+      platformReviewCount: totalPlatformReviews,
+      averageFoodRating: Number(foodSummary.averageRating || 0),
+      foodReviewCount: totalFoodReviews,
+      totalReviews: totalRestaurantReviews + totalPlatformReviews + totalFoodReviews,
+      restaurantAverages: restaurantAverages.map((entry) => ({
+        ...entry,
+        id: entry.restaurantId,
+        averageRating: Number(entry.averageRating),
+        reviewCount: Number(entry.reviewCount),
+      })),
+      foodAverages: foodAverages.map((entry) => ({
+        ...entry,
+        id: entry.menuItemId || `${entry.restaurantId}:${entry.itemName}`,
+        averageRating: Number(entry.averageRating),
+        reviewCount: Number(entry.reviewCount),
+      })),
+    },
+    reviews: reviews.map((review) => ({
+      ...review,
+      rating: Number(review.rating),
+      createdAt: new Date(review.createdAt).getTime(),
+    })),
+    total: Number(countRows[0].total),
+    page: input.page,
+    limit: input.limit,
   });
 }));
 
@@ -1446,4 +2361,12 @@ app.use((error, _req, res, _next) => {
   res.status(status).json({ error: status >= 500 ? 'Internal server error' : error.message, ...(error.details ? { details: error.details } : {}) });
 });
 
-app.listen(port, () => console.log(`Repeato API listening on http://localhost:${port}`));
+app.listen(port, () => {
+  console.log(`Repeato API listening on http://localhost:${port}`);
+  const processRefunds = () => processPendingWalletRefunds().catch((error) => {
+    console.error('Unable to process pending wallet refunds:', error);
+  });
+  processRefunds();
+  const refundWorker = setInterval(processRefunds, 5000);
+  refundWorker.unref();
+});

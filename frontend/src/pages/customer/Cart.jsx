@@ -9,6 +9,12 @@ import { inr } from '../../lib/format.js';
 import { useCheckout } from './useCheckout.js';
 import BillSummary from './BillSummary.jsx';
 import { getRestaurantImage } from '../../components/RestaurantBits.jsx';
+import cafeImage from '../../../assets/story-sandwich.webp';
+import saladImage from '../../../assets/story-salad.webp';
+import grillImage from '../../../assets/story-grill.webp';
+import burgerImage from '../../../assets/story-burger.webp';
+import pizzaImage from '../../../assets/story-pizza.webp';
+
 const cartItemImages = {
   'r1-m1': cafeImage,
   'r1-m6': saladImage,

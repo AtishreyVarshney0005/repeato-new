@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Navigate, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Receipt, Utensils, Percent, Megaphone, Users, Store, Settings, LogOut, Menu, X, Bell,
-  CreditCard, ScrollText, ShieldCheck, Search, Layers, ChevronDown,
+  CreditCard, ScrollText, ShieldCheck, Search, Layers, ChevronDown, Star, ChartNoAxesCombined,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext.jsx';
 import { Avatar, Logo, cx } from '../components/ui/index.jsx';
@@ -25,7 +25,9 @@ const NAV = {
     { to: '/admin/users', label: 'Users', icon: Users },
     { to: '/admin/orders', label: 'Orders', icon: Receipt },
     { to: '/admin/transactions', label: 'Transactions', icon: CreditCard },
+    { to: '/admin/sales', label: 'Restaurant Sales', icon: ChartNoAxesCombined },
     { to: '/admin/campaigns', label: 'Campaigns & Coupons', icon: Megaphone },
+    { to: '/admin/reviews', label: 'Customer Reviews', icon: Star },
     { to: '/admin/audit', label: 'Audit Logs', icon: ScrollText },
     { to: '/admin/pages', label: 'All App Pages', icon: Layers },
     { to: '/admin/settings', label: 'Platform Settings', icon: Settings },
@@ -38,8 +40,10 @@ export default function DashboardLayout({ area }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const navigate = useNavigate();
   const isAdmin = area === 'admin';
-  const restaurant = area === 'restaurant' ? db.restaurants.find((r) => r.id === currentUser.restaurantId) : null;
+  const restaurant = area === 'restaurant' && currentUser ? db.restaurants.find((r) => r.id === currentUser.restaurantId) : null;
   const restaurantImage = isAdmin ? null : getRestaurantImage(restaurant);
+  const displayName = currentUser?.name || (isAdmin ? 'Admin' : 'Restaurant owner');
+  const displayEmail = currentUser?.email || '';
   if (area === 'restaurant' && !restaurant) return <Navigate to="/restaurant/onboarding" replace />;
   const pendingOrders = area === 'restaurant' ? db.orders.filter((o) => o.restaurantId === restaurant.id && o.status === 'placed').length : 0;
   const pendingRestaurants = area === 'admin' ? db.restaurants.filter((r) => r.status === 'pending').length : 0;
@@ -109,17 +113,17 @@ export default function DashboardLayout({ area }) {
       <nav className="relative flex-1 space-y-1 overflow-y-auto px-3 pb-3">
         {isAdmin ? <>
           <p className="px-3 pt-3 pb-1 text-[9px] font-bold uppercase tracking-[0.18em] text-gray-600">Overview</p>
-          {NAV.admin.slice(0, 5).map(renderNavItem)}
+          {NAV.admin.slice(0, 6).map(renderNavItem)}
           <p className="px-3 pt-5 pb-1 text-[9px] font-bold uppercase tracking-[0.18em] text-gray-600">Platform tools</p>
-          {NAV.admin.slice(5).map(renderNavItem)}
+          {NAV.admin.slice(6).map(renderNavItem)}
         </> : NAV[area].map(renderNavItem)}
       </nav>
       {isAdmin ? (
         <div className="relative mx-3 mb-3 rounded-2xl border border-white/[0.08] bg-white/[0.04] p-2.5">
           <div className="flex items-center gap-2.5">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-500/15 text-brand-300"><Avatar name={currentUser.name} size={30} color={isAdmin ? '#f97316' : undefined} /></span>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-500/15 text-brand-300"><Avatar name={displayName} size={30} color={isAdmin ? '#f97316' : undefined} /></span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-white">{currentUser.name}</p>
+              <p className="truncate text-xs font-semibold text-white">{displayName}</p>
               <p className="mt-0.5 truncate text-[10px] text-gray-500">Administrator</p>
             </div>
             <button type="button" onClick={() => { logout(); navigate('/login'); }} className="rounded-lg p-2 text-gray-500 transition hover:bg-red-500/10 hover:text-red-300" aria-label="Log out"><LogOut size={16} /></button>
@@ -175,9 +179,9 @@ export default function DashboardLayout({ area }) {
                   aria-label="Open account menu"
                   onClick={() => setProfileOpen((value) => !value)}
                 >
-                  <Avatar name={currentUser.name} size={36} color={isAdmin ? '#f97316' : undefined} />
+                  <Avatar name={displayName} size={36} color={isAdmin ? '#f97316' : undefined} />
                   <div className="hidden sm:block leading-tight">
-                    <div className="text-sm font-semibold">{currentUser.name}</div>
+                    <div className="text-sm font-semibold">{displayName}</div>
                     <div className="text-xs capitalize text-muted">{area === 'admin' ? 'Administrator' : 'Owner'}</div>
                   </div>
                   <ChevronDown size={16} className="hidden text-muted sm:block" />
@@ -185,8 +189,8 @@ export default function DashboardLayout({ area }) {
                 {profileOpen && (
                   <div className="absolute right-0 top-full z-40 mt-2 w-48 rounded-xl border border-black/5 bg-white p-2 shadow-lg">
                     <div className="border-b px-3 py-2">
-                      <div className="truncate text-sm font-semibold">{currentUser.name}</div>
-                      <div className="truncate text-xs text-muted">{currentUser.email}</div>
+                      <div className="truncate text-sm font-semibold">{displayName}</div>
+                      <div className="truncate text-xs text-muted">{displayEmail}</div>
                     </div>
                     <button
                       type="button"

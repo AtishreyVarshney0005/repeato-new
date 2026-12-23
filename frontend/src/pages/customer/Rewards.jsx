@@ -18,7 +18,7 @@ export default function Rewards() {
   const all = db.coupons.filter((c) => !c.userId || c.userId === currentUser.id);
   const available = all.filter((c) => c.active && c.expiresAt > now && !c.usedBy.includes(currentUser.id));
   const used = all.filter((c) => c.usedBy.includes(currentUser.id));
-  const walletTx = db.orders.filter((o) => o.userId === currentUser.id && (o.bill.walletUsed > 0 || o.rewards?.cashback > 0)).slice(0, 15);
+  const walletTx = db.orders.filter((o) => o.userId === currentUser.id && (o.bill.walletUsed > 0 || o.rewards?.cashback > 0 || o.walletRefund)).slice(0, 15);
 
   return (
     <div className="relative min-h-screen overflow-hidden">
@@ -184,6 +184,21 @@ export default function Rewards() {
                   <span className="grid h-9 w-9 place-items-center rounded-full bg-red-50 text-red-600"><ArrowUpRight size={16} /></span>
                   <div className="flex-1 text-sm"><b>Paid for order</b> · #{o.id}<div className="text-xs text-muted">{date(o.createdAt)}</div></div>
                   <span className="text-sm font-bold">−{inr(o.bill.walletUsed)}</span>
+                </div>
+              )}
+              {o.walletRefund && (
+                <div className="flex items-center gap-3">
+                  <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-50 text-emerald-600"><ArrowDownLeft size={16} /></span>
+                  <div className="flex-1 text-sm">
+                    <b>Wallet refund</b> · #{o.id}
+                    <div className="text-xs text-muted">{date(o.walletRefund.creditedAt || o.walletRefund.createdAt)}</div>
+                    <div className={`text-xs font-semibold ${o.walletRefund.status === 'successful' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                      {o.walletRefund.status === 'successful' ? 'Refund Successful.' : 'Refund Pending'}
+                    </div>
+                  </div>
+                  <span className={`text-sm font-bold ${o.walletRefund.status === 'successful' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    {o.walletRefund.status === 'successful' ? '+' : ''}{inr(o.walletRefund.amount)}
+                  </span>
                 </div>
               )}
             </div>

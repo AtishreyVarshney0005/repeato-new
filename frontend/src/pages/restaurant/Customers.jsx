@@ -14,6 +14,7 @@ export default function RCustomers() {
   const [q, setQ] = useState('');
   const [seg, setSeg] = useState('all');
   const [open, setOpen] = useState(null);
+  const memberSince = open?.joinedAt || db.users.find((user) => user.id === open?.userId)?.joinedAt;
   const restaurantImage = getRestaurantImage(r);
   const list = customers.filter((c) => (seg === 'all' || c.segment === seg) && `${c.user.name} ${c.user.email}`.toLowerCase().includes(q.toLowerCase()));
 
@@ -25,7 +26,7 @@ export default function RCustomers() {
   ]);
 
   const memberStats = [
-    { label: 'Loyalty members', value: customers.length, icon: Users, tone: 'from-orange-50 to-white text-orange-600' },
+    { label: 'Customers', value: customers.length, icon: Users, tone: 'from-orange-50 to-white text-orange-600' },
     { label: 'Regulars · 3+ visits', value: customers.filter((customer) => customer.segment === 'regular').length, icon: Repeat, tone: 'from-emerald-50 to-white text-emerald-600' },
     { label: 'Need a win-back', value: customers.filter((customer) => customer.segment === 'lapsed').length, icon: Moon, tone: 'from-rose-50 to-white text-rose-600' },
     { label: 'Gold members', value: customers.filter((customer) => customer.tier === 'Gold').length, icon: Crown, tone: 'from-amber-50 to-white text-amber-600' },
@@ -80,7 +81,7 @@ export default function RCustomers() {
         <div className="border-b border-orange-100/70 p-4 sm:p-5">
           <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
             <div>
-              <h2 className="text-lg font-extrabold text-[#171513]">Your loyalty members</h2>
+              <h2 className="text-lg font-extrabold text-[#171513]">Your customers</h2>
               <p className="mt-0.5 text-xs text-gray-500">{list.length} of {customers.length} members · contact details are privacy-protected</p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -117,10 +118,10 @@ export default function RCustomers() {
               <div className="min-w-0 flex-1"><div className="truncate font-bold">{open.user.name}</div><div className="truncate text-xs text-muted">{mask(open.user.email)}</div></div>
               <TierBadge name={open.tier} />
             </div>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              {[['Visits', open.visits], ['Spend', inr(open.lifetimeSpend, { decimals: 0 })], ['Coins', open.coins]].map(([label, value]) => <div key={label} className="rounded-xl bg-canvas p-3"><div className="font-bold">{value}</div><div className="text-xs text-muted">{label}</div></div>)}
+            <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+              {[['Orders', open.orders], ['Visits', open.visits], ['Spend', inr(open.lifetimeSpend, { decimals: 0 })], ['Coins', open.coins]].map(([label, value]) => <div key={label} className="rounded-xl bg-canvas p-3"><div className="font-bold">{value}</div><div className="text-xs text-muted">{label}</div></div>)}
             </div>
-            <div className="rounded-xl bg-canvas p-3 text-sm text-muted">Stamps: {open.stamps}/{r.settings.loyalty.stampTarget} · Tier: {open.tier} · Member since {date(db.users.find((user) => user.id === open.userId)?.joinedAt)}</div>
+            <div className="rounded-xl bg-canvas p-3 text-sm text-muted">Stamps: {open.stamps}/{r.settings.loyalty.stampTarget} · Tier: {open.tier} · Member since {memberSince ? date(memberSince) : '—'}</div>
             <div>
               <h4 className="mb-2 text-sm font-bold">Recent orders</h4>
               <div className="space-y-1.5">

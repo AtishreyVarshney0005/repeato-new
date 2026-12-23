@@ -46,7 +46,7 @@ export default function APages() {
         <Card className="p-5">
           <h2 className="mb-3 font-bold">Admin console</h2>
           <div className="flex flex-wrap gap-2">
-            {[['Dashboard', '/admin'], ['Restaurants', '/admin/restaurants'], ['Users', '/admin/users'], ['Orders', '/admin/orders'], ['Transactions', '/admin/transactions'], ['Campaigns', '/admin/campaigns'], ['Audit logs', '/admin/audit'], ['Settings', '/admin/settings']].map(([l, p]) => <Link key={p} to={p}><Button size="sm" variant="outline">{l}</Button></Link>)}
+            {[['Dashboard', '/admin'], ['Restaurants', '/admin/restaurants'], ['Restaurant sales', '/admin/sales'], ['Users', '/admin/users'], ['Orders', '/admin/orders'], ['Transactions', '/admin/transactions'], ['Campaigns', '/admin/campaigns'], ['Reviews', '/admin/reviews'], ['Audit logs', '/admin/audit'], ['Settings', '/admin/settings']].map(([l, p]) => <Link key={p} to={p}><Button size="sm" variant="outline">{l}</Button></Link>)}
           </div>
         </Card>
       </div>

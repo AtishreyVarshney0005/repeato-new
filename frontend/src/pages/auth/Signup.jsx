@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { User, Mail, Phone, Lock, Eye, EyeOff, Store, ShoppingBag, ArrowRight } from 'lucide-react';
+import { User, Mail, Phone, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
-import { Button, Field, Input, Segmented } from '../../components/ui/index.jsx';
+import { Button, Field, Input } from '../../components/ui/index.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
 import AuthShell from './AuthShell.jsx';
 
@@ -20,7 +20,7 @@ export default function Signup() {
   const nav = useNavigate();
   const toast = useToast();
   const [params] = useSearchParams();
-  const [role, setRole] = useState(params.get('role') === 'restaurant' ? 'restaurant' : 'customer');
+  const role = params.get('role') === 'restaurant' ? 'restaurant' : 'customer';
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
   const [errors, setErrors] = useState({});
   const [agree, setAgree] = useState(true);
@@ -59,9 +59,6 @@ export default function Signup() {
             Create your <span className="bg-gradient-to-r from-orange-500 to-red-500 bg-clip-text text-transparent">account</span>
           </h1>
           <p className="mt-1 text-sm text-muted">{role === 'restaurant' ? 'Join Repeato and grow your restaurant business.' : 'Join Repeato and earn rewards on every order.'}</p>
-          <Segmented className="signup-role-switcher mt-5 w-full [&>button]:flex-1 [&>button]:justify-center" value={role} onChange={setRole}
-            options={[{ value: 'customer', label: 'I\'m a customer', icon: ShoppingBag }, { value: 'restaurant', label: 'Restaurant partner', icon: Store }]} />
-
           {role !== 'restaurant' && (
             <div className="my-4 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-gray-200" />with email<span className="h-px flex-1 bg-gray-200" /></div>
           )}
