@@ -76,10 +76,17 @@ CREATE TABLE IF NOT EXISTS coupons (
   title VARCHAR(200) NOT NULL,
   restaurant_id CHAR(36) NULL,
   user_id CHAR(36) NULL,
+  visible_to_customers BOOLEAN NOT NULL DEFAULT TRUE,
+  target_audience ENUM('all', 'selected', 'new', 'existing') NOT NULL DEFAULT 'all',
+  max_total_uses INT UNSIGNED NULL,
+  max_uses_per_customer INT UNSIGNED NOT NULL DEFAULT 1,
+  starts_at DATETIME NULL,
   discount_type ENUM('flat', 'percent') NOT NULL,
   value DECIMAL(10,2) NOT NULL,
   min_order DECIMAL(10,2) NOT NULL DEFAULT 0,
   max_discount DECIMAL(10,2) NULL,
+  applicable_categories JSON NULL,
+  applicable_products JSON NULL,
   expires_at DATETIME NULL,
   active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -87,6 +94,24 @@ CREATE TABLE IF NOT EXISTS coupons (
   CONSTRAINT fk_coupons_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_coupons_active_expiry (active, expires_at),
   CONSTRAINT chk_coupon_value CHECK (value >= 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS coupon_customers (
+  coupon_id CHAR(36) NOT NULL,
+  user_id CHAR(36) NOT NULL,
+  PRIMARY KEY (coupon_id, user_id),
+  CONSTRAINT fk_coupon_customers_coupon FOREIGN KEY (coupon_id) REFERENCES coupons(id) ON DELETE CASCADE,
+  CONSTRAINT fk_coupon_customers_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_coupon_customers_user (user_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS coupon_restaurants (
+  coupon_id CHAR(36) NOT NULL,
+  restaurant_id CHAR(36) NOT NULL,
+  PRIMARY KEY (coupon_id, restaurant_id),
+  CONSTRAINT fk_coupon_restaurants_coupon FOREIGN KEY (coupon_id) REFERENCES coupons(id) ON DELETE CASCADE,
+  CONSTRAINT fk_coupon_restaurants_restaurant FOREIGN KEY (restaurant_id) REFERENCES restaurants(id) ON DELETE CASCADE,
+  INDEX idx_coupon_restaurants_restaurant (restaurant_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS campaigns (
@@ -244,7 +269,7 @@ CREATE TABLE IF NOT EXISTS coupon_redemptions (
   CONSTRAINT fk_redemptions_coupon FOREIGN KEY (coupon_id) REFERENCES coupons(id),
   CONSTRAINT fk_redemptions_user FOREIGN KEY (user_id) REFERENCES users(id),
   CONSTRAINT fk_redemptions_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-  UNIQUE KEY uq_coupon_user (coupon_id, user_id)
+  INDEX idx_coupon_redemptions_customer (coupon_id, user_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS loyalty_accounts (

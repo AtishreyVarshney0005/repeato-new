@@ -28,7 +28,20 @@ export function RestaurantCard({ restaurant, showLoyalty = true }) {
   const { currentUser, db } = useStore();
   const L = useLoyalty(currentUser.id, restaurant.id);
   const tier = tierFor(L.visits, db.platform);
-  const offer = db.coupons.find((c) => c.restaurantId === restaurant.id && c.active && !c.userId);
+  const now = Date.now();
+  const offer = db.coupons.find((c) => {
+    const restaurantIds = c.restaurantIds || [];
+    const appliesToRestaurant = restaurantIds.length
+      ? restaurantIds.includes(restaurant.id)
+      : (!c.restaurantId || c.restaurantId === restaurant.id);
+    return appliesToRestaurant && c.active && c.visibleToCustomers !== false
+      && (!c.startsAt || c.startsAt <= now) && (c.expiresAt == null || c.expiresAt > now)
+      && (c.maxTotalUses == null || c.usageCount < c.maxTotalUses)
+      && (c.maxUsesPerCustomer == null || c.usageCountForCustomer < c.maxUsesPerCustomer)
+      && (!c.userId || c.userId === currentUser.id)
+      && (c.targetAudience !== 'selected' || c.customerIds?.includes(currentUser.id) || c.userId === currentUser.id)
+      && !c.usedBy?.includes(currentUser.id);
+  });
   return (
     <Link to={`/app/r/${restaurant.id}`} className="card group overflow-hidden transition hover:-translate-y-0.5 hover:shadow-lg">
       <div className="relative">

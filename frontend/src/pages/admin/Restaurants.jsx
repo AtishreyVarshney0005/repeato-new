@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Search, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { AccountStatus, Button, Card, DataTable, PageHeader, Tabs } from '../../components/ui/index.jsx';
+import { Cover } from '../../components/RestaurantBits.jsx';
 import { inr, date } from '../../lib/format.js';
 import { useToast } from '../../components/ui/Toast.jsx';
 
@@ -61,7 +62,7 @@ export default function ARestaurants() {
       </div>
       <Card className="mt-4 p-2 sm:p-4">
         <DataTable rows={rows} onRowClick={(r) => nav(`/admin/restaurants/${r.id}`)} columns={[
-          { key: 'name', label: 'Restaurant', render: (r) => <div className="flex items-center gap-2.5"><span className="text-2xl">{r.emoji}</span><div><div className="font-semibold">{r.name}</div><div className="text-xs text-muted">{r.type} · {r.area}</div></div></div> },
+          { key: 'name', label: 'Restaurant', render: (r) => <div className="flex items-center gap-2.5"><Cover restaurant={r} className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-gray-100" /><div><div className="font-semibold">{r.name}</div><div className="text-xs text-muted">{r.type} · {r.area}</div></div></div> },
           { key: 'owner', label: 'Owner', hideMobile: true, render: (r) => r.owner?.name },
           { key: 'gst', label: 'GST', hideMobile: true, render: (r) => <span className="text-xs">{r.settings.gstRate}% · {r.settings.gstin}</span> },
           { key: 'orders', label: 'Orders' },

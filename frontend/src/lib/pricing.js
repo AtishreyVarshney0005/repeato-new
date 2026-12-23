@@ -23,16 +23,33 @@ export function tierFor(visits, platform) {
 }
 
 /** Validate a coupon against the cart. Returns { ok, discount, reason }. */
-export function evaluateCoupon(coupon, { itemTotal, restaurantId, userId, now = Date.now() }) {
+export function evaluateCoupon(coupon, { itemTotal, restaurantId, userId, lines = [], now = Date.now() }) {
   if (!coupon) return { ok: false, discount: 0 };
   if (!coupon.active) return { ok: false, discount: 0, reason: 'This coupon is no longer active' };
-  if (coupon.expiresAt < now) return { ok: false, discount: 0, reason: 'Coupon expired' };
-  if (coupon.restaurantId && coupon.restaurantId !== restaurantId) return { ok: false, discount: 0, reason: 'Not valid at this restaurant' };
+  if (coupon.visibleToCustomers === false) return { ok: false, discount: 0, reason: 'This coupon is not available' };
+  if (coupon.startsAt && coupon.startsAt > now) return { ok: false, discount: 0, reason: 'Coupon is not active yet' };
+  if (coupon.expiresAt != null && coupon.expiresAt <= now) return { ok: false, discount: 0, reason: 'Coupon expired' };
+  if (coupon.maxTotalUses != null && coupon.usageCount >= coupon.maxTotalUses) return { ok: false, discount: 0, reason: 'Coupon usage limit reached' };
+  if (coupon.maxUsesPerCustomer != null && coupon.usageCountForCustomer >= coupon.maxUsesPerCustomer) return { ok: false, discount: 0, reason: 'You have already reached this coupon usage limit' };
+  const restaurantIds = coupon.restaurantIds || [];
+  if (
+    (restaurantIds.length && !restaurantIds.includes(restaurantId))
+    || (!restaurantIds.length && coupon.restaurantId && coupon.restaurantId !== restaurantId)
+  ) return { ok: false, discount: 0, reason: 'Not valid at this restaurant' };
   if (coupon.userId && coupon.userId !== userId) return { ok: false, discount: 0, reason: 'This coupon belongs to another account' };
   if (coupon.usedBy?.includes(userId)) return { ok: false, discount: 0, reason: 'You have already used this coupon' };
   if (itemTotal < coupon.minOrder) return { ok: false, discount: 0, reason: `Add ₹${r2(coupon.minOrder - itemTotal)} more to use this coupon` };
-  const raw = coupon.type === 'percent' ? (itemTotal * coupon.value) / 100 : coupon.value;
-  return { ok: true, discount: r2(Math.min(raw, coupon.maxDiscount ?? raw, itemTotal)) };
+  const categories = coupon.applicableCategories || [];
+  const productIds = coupon.applicableProductIds || [];
+  const scopedLines = categories.length || productIds.length
+    ? lines.filter(({ item }) => categories.includes(item.category) || productIds.includes(item.id))
+    : lines;
+  const discountableTotal = categories.length || productIds.length
+    ? r2(scopedLines.reduce((sum, line) => sum + (line.total ?? line.price * line.qty), 0))
+    : itemTotal;
+  if (!discountableTotal) return { ok: false, discount: 0, reason: 'This coupon does not apply to the items in your order' };
+  const raw = coupon.type === 'percent' ? (discountableTotal * coupon.value) / 100 : coupon.value;
+  return { ok: true, discount: r2(Math.min(raw, coupon.maxDiscount ?? raw, discountableTotal)) };
 }
 
 /**
@@ -48,7 +65,7 @@ export function computeBill(lines, restaurant, platform, opts = {}) {
   const priced = lines.map(({ item, qty }) => ({ item, qty, price: unitPrice(item, restaurant, mode), total: unitPrice(item, restaurant, mode) * qty }));
   const itemTotal = r2(priced.reduce((a, l) => a + l.total, 0));
 
-  const couponResult = evaluateCoupon(coupon, { itemTotal, restaurantId: restaurant.id, userId });
+  const couponResult = evaluateCoupon(coupon, { itemTotal, restaurantId: restaurant.id, userId, lines: priced });
   const couponDiscount = couponResult.ok ? couponResult.discount : 0;
   const taxableItems = r2(itemTotal - couponDiscount);
 

@@ -81,7 +81,7 @@ export default function Cart() {
   const mode = 'takeaway';
 
   const applyCoupon = (c) => {
-    const res = evaluateCoupon(c, { itemTotal: bill.itemTotal, restaurantId: r.id, userId: currentUser.id });
+    const res = evaluateCoupon(c, { itemTotal: bill.itemTotal, restaurantId: r.id, userId: currentUser.id, lines: bill.priced });
     if (!res.ok) { setCodeErr(res.reason); return false; }
     setCart({ couponId: c.id }); setCouponModal(false); setCodeErr(''); setCode('');
     toast(`${c.code} applied – you save ${inr(res.discount)}`);
@@ -89,7 +89,7 @@ export default function Cart() {
   };
   const applyCode = () => {
     const c = db.coupons.find((x) => x.code.toUpperCase() === code.trim().toUpperCase());
-    if (!c) return setCodeErr('Invalid coupon code');
+    if (!c) return setCodeErr("This coupon isn't available for your account or this order.");
     applyCoupon(c);
   };
 
@@ -256,7 +256,7 @@ export default function Cart() {
         <h4 className="mb-2 mt-5 text-xs font-bold uppercase tracking-wide text-muted">Available for you</h4>
         <div className="space-y-2">
           {coupons.map((c) => {
-            const res = evaluateCoupon(c, { itemTotal: bill.itemTotal, restaurantId: r.id, userId: currentUser.id });
+            const res = evaluateCoupon(c, { itemTotal: bill.itemTotal, restaurantId: r.id, userId: currentUser.id, lines: bill.priced });
             return (
               <div key={c.id} className="flex items-center gap-3 rounded-xl border p-3">
                 <Ticket size={20} className="text-brand-500" />

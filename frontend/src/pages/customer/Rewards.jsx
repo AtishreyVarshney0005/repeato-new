@@ -15,9 +15,16 @@ export default function Rewards() {
   const entries = Object.values(db.loyalty).filter((l) => l.userId === currentUser.id).sort((a, b) => b.lastVisit - a.lastVisit);
   const totalCoins = entries.reduce((a, l) => a + l.coins, 0);
   const now = Date.now();
-  const all = db.coupons.filter((c) => !c.userId || c.userId === currentUser.id);
-  const available = all.filter((c) => c.active && c.expiresAt > now && !c.usedBy.includes(currentUser.id));
-  const used = all.filter((c) => c.usedBy.includes(currentUser.id));
+  const all = db.coupons.filter((c) => c.visibleToCustomers !== false
+    && (!c.userId || c.userId === currentUser.id)
+    && (c.targetAudience !== 'selected' || c.customerIds?.includes(currentUser.id) || c.userId === currentUser.id));
+  const available = all.filter((c) => c.active
+    && (!c.startsAt || c.startsAt <= now)
+    && (c.expiresAt == null || c.expiresAt > now)
+    && (c.maxTotalUses == null || c.usageCount < c.maxTotalUses)
+    && (c.maxUsesPerCustomer == null || c.usageCountForCustomer < c.maxUsesPerCustomer)
+    && !c.usedBy?.includes(currentUser.id));
+  const used = all.filter((c) => c.usedBy?.includes(currentUser.id));
   const walletTx = db.orders.filter((o) => o.userId === currentUser.id && (o.bill.walletUsed > 0 || o.rewards?.cashback > 0 || o.walletRefund)).slice(0, 15);
 
   return (

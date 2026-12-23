@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Star, Clock, MapPin, Search, ShoppingBag, ChevronRight, Info, Flame, ArrowLeft, Ticket, ArrowRight } from 'lucide-react';
+import { Star, Clock, MapPin, Search, ShoppingBag, ChevronRight, Info, ArrowLeft, Ticket, ArrowRight } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Modal, QtyStepper, Toggle, VegMark, cx, EmptyState } from '../../components/ui/index.jsx';
 import { getRestaurantImage, LoyaltyCard } from '../../components/RestaurantBits.jsx';
@@ -72,7 +72,19 @@ export default function RestaurantMenu() {
   const sameRestaurant = cart.restaurantId === r.id;
   const count = sameRestaurant ? Object.values(cart.items).reduce((a, b) => a + b, 0) : 0;
   const subtotal = sameRestaurant ? Object.entries(cart.items).reduce((a, [iid, qty]) => { const it = items.find((m) => m.id === iid); return a + (it ? unitPrice(it, r, mode) * qty : 0); }, 0) : 0;
-  const offers = db.coupons.filter((c) => c.restaurantId === r.id && c.active && c.expiresAt > Date.now() && (!c.userId || c.userId === currentUser.id) && !c.usedBy.includes(currentUser.id));
+  const offers = db.coupons.filter((c) => {
+    const restaurantIds = c.restaurantIds || [];
+    const restaurantEligible = restaurantIds.length
+      ? restaurantIds.includes(r.id)
+      : (!c.restaurantId || c.restaurantId === r.id);
+    return restaurantEligible && c.active && c.visibleToCustomers !== false
+      && (!c.startsAt || c.startsAt <= Date.now()) && (c.expiresAt == null || c.expiresAt > Date.now())
+      && (c.maxTotalUses == null || c.usageCount < c.maxTotalUses)
+      && (c.maxUsesPerCustomer == null || c.usageCountForCustomer < c.maxUsesPerCustomer)
+      && (!c.userId || c.userId === currentUser.id)
+      && (c.targetAudience !== 'selected' || c.customerIds?.includes(currentUser.id) || c.userId === currentUser.id)
+      && !c.usedBy?.includes(currentUser.id);
+  });
 
   const change = (item, delta) => {
     if (cart.restaurantId && cart.restaurantId !== r.id && delta > 0) return setPending(item);
@@ -169,7 +181,7 @@ export default function RestaurantMenu() {
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <VegMark veg={it.veg} />
-                              {it.bestseller && <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-brand-700"><Flame size={10} /> Bestseller</span>}
+                              {it.bestseller && <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-brand-700">Bestseller</span>}
                             </div>
                             <h3 className="mt-1 truncate text-sm font-extrabold text-[#171513] sm:text-base">{it.name}</h3>
                             <div className="text-sm font-bold">{inr(p)} {p !== it.price && <span className="ml-1 text-[10px] font-medium text-muted line-through sm:text-xs">{inr(it.price)} base</span>}</div>

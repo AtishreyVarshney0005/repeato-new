@@ -5,7 +5,7 @@ Express REST API for the Repeato frontend. Requires Node.js 18+ and MySQL 8.0+.
 ## Setup
 
 1. Back up your database before applying schema changes. Run `database/schema.sql` in MySQL Workbench / the MySQL CLI. It creates missing tables and preserves existing rows.
-2. For existing databases, apply `database/migrations/001_add_menu_item_image.sql` if menu photos are not installed, `database/migrations/002_add_order_idempotency.sql` to prevent duplicate order creation on retries, `database/migrations/003_add_wallet_refunds.sql` to enable wallet refunds, and `database/migrations/004_add_customer_reviews.sql` to enable customer reviews.
+2. For existing databases, apply `database/migrations/001_add_menu_item_image.sql` if menu photos are not installed, `database/migrations/002_add_order_idempotency.sql` to prevent duplicate order creation on retries, `database/migrations/003_add_wallet_refunds.sql` to enable wallet refunds, `database/migrations/004_add_customer_reviews.sql` to enable customer reviews, and `database/migrations/005_coupon_targeting.sql` to enable coupon visibility, customer targeting and usage limits.
 3. Copy `.env.example` to `.env`, then set the MySQL credentials, the exact deployed web origin in `FRONTEND_ORIGIN`, and a random `JWT_SECRET` of at least 32 characters. Development mode allows both `localhost:5173` and `127.0.0.1:5173`. If your MySQL server requires TLS, set `DB_SSL_CA` to its trusted CA certificate file path; do not enable unverified public-key retrieval.
 4. From this directory run `npm install`, then `npm run dev`.
 5. The API listens on `http://localhost:4000`; `GET /api/health` checks the database connection.

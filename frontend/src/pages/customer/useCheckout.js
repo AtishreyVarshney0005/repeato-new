@@ -17,7 +17,23 @@ export function useCheckout() {
       mode: 'takeaway', coupon, coinsToUse: cart.coinsToUse || 0, walletToUse: cart.walletOn ? currentUser.wallet : 0,
       coinBalance: L.coins, walletBalance: currentUser.wallet, userId: currentUser.id,
     });
-    const coupons = db.coupons.filter((c) => c.active && c.expiresAt > Date.now() && (!c.restaurantId || c.restaurantId === restaurant.id) && (!c.userId || c.userId === currentUser.id) && !c.usedBy.includes(currentUser.id));
+    const now = Date.now();
+    const coupons = db.coupons.filter((c) => {
+      const restaurantIds = c.restaurantIds || [];
+      const restaurantEligible = restaurantIds.length
+        ? restaurantIds.includes(restaurant.id)
+        : (!c.restaurantId || c.restaurantId === restaurant.id);
+      return c.active
+        && c.visibleToCustomers !== false
+        && (!c.startsAt || c.startsAt <= now)
+        && (c.expiresAt == null || c.expiresAt > now)
+        && (c.maxTotalUses == null || c.usageCount < c.maxTotalUses)
+        && (c.maxUsesPerCustomer == null || c.usageCountForCustomer < c.maxUsesPerCustomer)
+        && restaurantEligible
+        && (!c.userId || c.userId === currentUser.id)
+        && (c.targetAudience !== 'selected' || c.customerIds?.includes(currentUser.id) || c.userId === currentUser.id)
+        && !c.usedBy?.includes(currentUser.id);
+    });
     return { restaurant, lines, bill, loyalty: L, coupon, coupons };
   }, [db, cart, currentUser]);
 }

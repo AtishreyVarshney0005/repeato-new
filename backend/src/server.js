@@ -14,6 +14,10 @@ const port = Number(process.env.PORT || 4000);
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const id = () => crypto.randomUUID();
 const json = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
+const jsonArray = (value) => {
+  const parsed = json(value);
+  return Array.isArray(parsed) ? parsed : [];
+};
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const userFields = 'id, name, email, phone, role, status, wallet, created_at';
 const orderConfirmation = (order, items) => ({
@@ -90,11 +94,99 @@ const signupSchema = z.object({
   role: z.enum(['customer', 'restaurant']).default('customer'),
 });
 const loginSchema = z.object({ email: z.string().trim().email(), password: z.string().min(1) });
+const couponInputSchema = z.object({
+  code: z.string().trim().min(2).max(50).regex(/^[A-Z0-9_-]+$/i),
+  title: z.string().trim().min(2).max(200),
+  restaurantId: z.string().uuid().nullable().optional(),
+  restaurantIds: z.array(z.string().uuid()).max(200).default([]),
+  userId: z.string().uuid().nullable().optional(),
+  customerIds: z.array(z.string().uuid()).max(200).default([]),
+  visibleToCustomers: z.boolean().default(true),
+  targetAudience: z.enum(['all', 'selected', 'new', 'existing']).default('all'),
+  maxTotalUses: z.number().int().positive().nullable().default(null),
+  maxUsesPerCustomer: z.number().int().positive().default(1),
+  startsAt: z.string().datetime().nullable().default(null),
+  expiresAt: z.string().datetime().nullable().default(null),
+  discountType: z.enum(['flat', 'percent']),
+  value: z.number().positive(),
+  minOrder: z.number().nonnegative().default(0),
+  maxDiscount: z.number().nonnegative().nullable().default(null),
+  applicableCategories: z.array(z.string().trim().min(1).max(80)).max(100).default([]),
+  applicableProductIds: z.array(z.string().uuid()).max(1000).default([]),
+  active: z.boolean().default(true),
+}).superRefine((value, context) => {
+  if (value.discountType === 'percent' && value.value > 100) {
+    context.addIssue({ code: 'custom', path: ['value'], message: 'Percentage discount cannot exceed 100' });
+  }
+  if (value.startsAt && value.expiresAt && new Date(value.expiresAt) <= new Date(value.startsAt)) {
+    context.addIssue({ code: 'custom', path: ['expiresAt'], message: 'Expiry must be after the start date' });
+  }
+});
 
 function validate(schema, input) {
   const parsed = schema.safeParse(input);
   if (!parsed.success) throw Object.assign(fail(400, 'Invalid request data'), { details: parsed.error.flatten() });
   return parsed.data;
+}
+
+async function validateCouponAssignments(input) {
+  const customerIds = [...new Set([...input.customerIds, ...(input.userId ? [input.userId] : [])])];
+  const targetAudience = input.userId && input.targetAudience === 'all' ? 'selected' : input.targetAudience;
+  if (targetAudience === 'selected' && !customerIds.length) {
+    throw fail(400, 'Select at least one customer for this coupon');
+  }
+  if (targetAudience !== 'selected' && customerIds.length) {
+    throw fail(400, 'Customer assignments require the selected-customer audience');
+  }
+
+  const restaurantIds = [...new Set([...input.restaurantIds, ...(input.restaurantId ? [input.restaurantId] : [])])];
+  if (customerIds.length) {
+    const marks = customerIds.map(() => '?').join(',');
+    const [customers] = await pool.execute(
+      `SELECT id FROM users WHERE id IN (${marks}) AND role = 'customer' AND status = 'active'`,
+      customerIds,
+    );
+    if (customers.length !== customerIds.length) throw fail(400, 'One or more selected customers are unavailable');
+  }
+  if (restaurantIds.length) {
+    const marks = restaurantIds.map(() => '?').join(',');
+    const [restaurants] = await pool.execute(
+      `SELECT id FROM restaurants WHERE id IN (${marks}) AND status = 'active'`,
+      restaurantIds,
+    );
+    if (restaurants.length !== restaurantIds.length) throw fail(400, 'One or more selected restaurants are unavailable');
+  }
+  if (input.applicableProductIds.length) {
+    const marks = input.applicableProductIds.map(() => '?').join(',');
+    const values = [...input.applicableProductIds];
+    const restaurantFilter = restaurantIds.length
+      ? ` AND restaurant_id IN (${restaurantIds.map(() => '?').join(',')})`
+      : '';
+    values.push(...restaurantIds);
+    const [products] = await pool.execute(
+      `SELECT id FROM menu_items WHERE id IN (${marks})${restaurantFilter}`,
+      values,
+    );
+    if (products.length !== input.applicableProductIds.length) {
+      throw fail(400, 'One or more selected products do not match the applicable restaurants');
+    }
+  }
+  if (input.applicableCategories.length) {
+    const marks = input.applicableCategories.map(() => '?').join(',');
+    const values = [...input.applicableCategories];
+    const restaurantFilter = restaurantIds.length
+      ? ` AND restaurant_id IN (${restaurantIds.map(() => '?').join(',')})`
+      : '';
+    values.push(...restaurantIds);
+    const [categories] = await pool.execute(
+      `SELECT DISTINCT category FROM menu_items WHERE category IN (${marks})${restaurantFilter}`,
+      values,
+    );
+    if (categories.length !== new Set(input.applicableCategories).size) {
+      throw fail(400, 'One or more selected categories do not match the applicable restaurants');
+    }
+  }
+  return { customerIds, restaurantIds, targetAudience };
 }
 
 async function writeAudit(executor, actorId, action, target = null) {
@@ -335,22 +427,60 @@ app.get('/api/coupons', requireAuth, requireRole('customer'), asyncRoute(async (
     ? validate(z.string().uuid(), String(req.query.restaurantId))
     : null;
   const [coupons] = await pool.execute(
-    `SELECT c.id, c.code, c.title, c.restaurant_id AS restaurantId, c.discount_type AS discountType,
+    `SELECT c.id, c.code, c.title, c.restaurant_id AS restaurantId, c.user_id AS userId,
+            c.visible_to_customers AS visibleToCustomers, c.target_audience AS targetAudience,
+            c.max_total_uses AS maxTotalUses, c.max_uses_per_customer AS maxUsesPerCustomer,
+            c.starts_at AS startsAt, c.applicable_categories AS applicableCategories,
+            c.applicable_products AS applicableProductIds, c.discount_type AS discountType,
             c.value, c.min_order AS minOrder, c.max_discount AS maxDiscount, c.expires_at AS expiresAt,
-            EXISTS (
-              SELECT 1 FROM coupon_redemptions cr WHERE cr.coupon_id = c.id AND cr.user_id = ?
-            ) AS used
+            (SELECT COUNT(*) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id) AS usageCount,
+            (SELECT COUNT(*) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id AND cr.user_id = ?) AS usageCountForCustomer,
+            (SELECT GROUP_CONCAT(crs.restaurant_id) FROM coupon_restaurants crs WHERE crs.coupon_id = c.id) AS applicableRestaurantIds
      FROM coupons c
      WHERE c.active = 1
-       AND ((c.expires_at IS NULL OR c.expires_at > NOW()) OR EXISTS (
-         SELECT 1 FROM coupon_redemptions cr WHERE cr.coupon_id = c.id AND cr.user_id = ?
+       AND c.visible_to_customers = 1
+       AND (c.starts_at IS NULL OR c.starts_at <= NOW())
+       AND (c.expires_at IS NULL OR c.expires_at > NOW())
+       AND (c.max_total_uses IS NULL OR
+         (SELECT COUNT(*) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id) < c.max_total_uses)
+       AND (SELECT COUNT(*) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id AND cr.user_id = ?) < c.max_uses_per_customer
+       AND (
+         c.target_audience = 'all'
+         OR (c.target_audience = 'selected' AND (
+           c.user_id = ? OR EXISTS (
+             SELECT 1 FROM coupon_customers cc WHERE cc.coupon_id = c.id AND cc.user_id = ?
+           )
+         ))
+         OR (c.target_audience = 'new' AND NOT EXISTS (
+           SELECT 1 FROM orders o WHERE o.user_id = ? AND o.status = 'completed' AND o.payment_status = 'paid'
+         ))
+         OR (c.target_audience = 'existing' AND EXISTS (
+           SELECT 1 FROM orders o WHERE o.user_id = ? AND o.status = 'completed' AND o.payment_status = 'paid'
+         ))
+       )
+       AND (? IS NULL OR (
+         (c.restaurant_id IS NULL AND NOT EXISTS (
+           SELECT 1 FROM coupon_restaurants crs WHERE crs.coupon_id = c.id
+         ))
+         OR c.restaurant_id = ?
+         OR EXISTS (
+           SELECT 1 FROM coupon_restaurants crs WHERE crs.coupon_id = c.id AND crs.restaurant_id = ?
+         )
        ))
-       AND (c.user_id IS NULL OR c.user_id = ?)
-       AND (? IS NULL OR c.restaurant_id IS NULL OR c.restaurant_id = ?)
      ORDER BY c.expires_at IS NULL, c.expires_at, c.code`,
-    [req.user.id, req.user.id, req.user.id, restaurantId, restaurantId],
+    [req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, restaurantId, restaurantId, restaurantId],
   );
-  res.json({ coupons });
+  res.json({
+    coupons: coupons.map((coupon) => ({
+      ...coupon,
+      applicableCategories: json(coupon.applicableCategories) || [],
+      applicableProductIds: json(coupon.applicableProductIds) || [],
+      applicableRestaurantIds: coupon.applicableRestaurantIds
+        ? coupon.applicableRestaurantIds.split(',')
+        : [],
+      used: Number(coupon.usageCountForCustomer) > 0,
+    })),
+  });
 }));
 
 app.get('/api/restaurants', asyncRoute(async (req, res) => {
@@ -830,7 +960,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
     const itemIds = [...new Set(input.lines.map((line) => line.itemId))];
     const marks = itemIds.map(() => '?').join(',');
     const [menu] = await connection.execute(
-      `SELECT id, name, emoji, price, veg, available FROM menu_items WHERE restaurant_id = ? AND id IN (${marks}) FOR UPDATE`,
+      `SELECT id, name, category, emoji, price, veg, available FROM menu_items WHERE restaurant_id = ? AND id IN (${marks}) FOR UPDATE`,
       [input.restaurantId, ...itemIds],
     );
     const menuById = new Map(menu.map((item) => [item.id, item]));
@@ -850,14 +980,71 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
       const [couponRows] = await connection.execute('SELECT * FROM coupons WHERE code = ? AND active = 1 FOR UPDATE', [input.couponCode.toUpperCase()]);
       coupon = couponRows[0];
       if (!coupon) throw fail(400, 'Coupon is invalid or inactive');
-      const [redemptions] = await connection.execute('SELECT id FROM coupon_redemptions WHERE coupon_id = ? AND user_id = ? LIMIT 1', [coupon.id, req.user.id]);
-      if ((coupon.user_id && coupon.user_id !== req.user.id) || redemptions.length || (coupon.expires_at && new Date(coupon.expires_at) < new Date())) {
-        throw fail(400, 'Coupon is expired or unavailable for this account');
+      const now = new Date();
+      if (!coupon.visible_to_customers
+        || (coupon.starts_at && new Date(coupon.starts_at) > now)
+        || (coupon.expires_at && new Date(coupon.expires_at) <= now)) {
+        throw fail(400, 'Coupon is not currently available');
       }
-      if (coupon.restaurant_id && coupon.restaurant_id !== input.restaurantId) throw fail(400, 'Coupon is not valid at this restaurant');
+
+      const [[usage]] = await connection.execute(
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(user_id = ?), 0) AS customerTotal
+         FROM coupon_redemptions WHERE coupon_id = ? FOR UPDATE`,
+        [req.user.id, coupon.id],
+      );
+      if (coupon.max_total_uses !== null && Number(usage.total) >= Number(coupon.max_total_uses)) {
+        throw fail(400, 'This coupon has reached its usage limit');
+      }
+      if (Number(usage.customerTotal) >= Number(coupon.max_uses_per_customer)) {
+        throw fail(400, 'You have already reached this coupon usage limit');
+      }
+
+      if (coupon.target_audience === 'selected') {
+        const [assignments] = await connection.execute(
+          'SELECT user_id FROM coupon_customers WHERE coupon_id = ? AND user_id = ? LIMIT 1 FOR UPDATE',
+          [coupon.id, req.user.id],
+        );
+        if (coupon.user_id !== req.user.id && !assignments.length) {
+          throw fail(403, 'This coupon is not assigned to your account');
+        }
+      } else if (coupon.target_audience === 'new' || coupon.target_audience === 'existing') {
+        const [successfulOrders] = await connection.execute(
+          `SELECT id FROM orders
+           WHERE user_id = ? AND status = 'completed' AND payment_status = 'paid'
+           LIMIT 1`,
+          [req.user.id],
+        );
+        if ((coupon.target_audience === 'new' && successfulOrders.length)
+          || (coupon.target_audience === 'existing' && !successfulOrders.length)) {
+          throw fail(403, 'This coupon is not available for your customer account');
+        }
+      }
+
+      const [restaurantAssignments] = await connection.execute(
+        'SELECT restaurant_id FROM coupon_restaurants WHERE coupon_id = ? FOR UPDATE',
+        [coupon.id],
+      );
+      const restaurantIds = restaurantAssignments.map((assignment) => assignment.restaurant_id);
+      if (
+        (restaurantIds.length && !restaurantIds.includes(input.restaurantId))
+        || (!restaurantIds.length && coupon.restaurant_id && coupon.restaurant_id !== input.restaurantId)
+      ) {
+        throw fail(400, 'Coupon is not valid at this restaurant');
+      }
+
+      const applicableCategories = jsonArray(coupon.applicable_categories);
+      const applicableProductIds = jsonArray(coupon.applicable_products);
+      const eligibleLines = lines.filter(({ item }) => (
+        (!applicableCategories.length && !applicableProductIds.length)
+        || applicableCategories.includes(item.category)
+        || applicableProductIds.includes(item.id)
+      ));
+      const eligibleSubtotal = round(eligibleLines.reduce((sum, line) => sum + line.qty * line.price, 0));
+      if (!eligibleLines.length) throw fail(400, 'This coupon does not apply to the items in your order');
       if (itemTotal < coupon.min_order) throw fail(400, 'Order total does not meet the coupon minimum');
-      const discount = coupon.discount_type === 'percent' ? itemTotal * coupon.value / 100 : coupon.value;
-      couponDiscount = round(Math.min(discount, coupon.max_discount ?? discount, itemTotal));
+      const discount = coupon.discount_type === 'percent' ? eligibleSubtotal * coupon.value / 100 : coupon.value;
+      couponDiscount = round(Math.min(discount, coupon.max_discount ?? discount, eligibleSubtotal));
     }
 
     const taxableItems = round(itemTotal - couponDiscount);
@@ -1980,7 +2167,7 @@ app.get('/api/admin/reviews', requireAuth, requireRole('admin'), asyncRoute(asyn
        ORDER BY averageRating DESC, reviewCount DESC, restaurantName`,
     );
     [foodAverages] = await pool.execute(
-      `SELECT fr.menu_item_id AS menuItemId, fr.restaurant_id AS restaurantId,
+      `SELECT MAX(fr.menu_item_id) AS menuItemId, fr.restaurant_id AS restaurantId,
               MAX(COALESCE(mi.name, fr.product_name)) AS itemName, MAX(r.name) AS restaurantName,
               ROUND(AVG(fr.rating), 2) AS averageRating, COUNT(*) AS reviewCount
        FROM food_reviews fr
@@ -2243,67 +2430,179 @@ app.get('/api/admin/audit', requireAuth, requireRole('admin'), asyncRoute(async 
 app.get('/api/admin/coupons', requireAuth, requireRole('admin'), asyncRoute(async (_req, res) => {
   const [coupons] = await pool.execute(
     `SELECT c.id, c.code, c.title, c.restaurant_id AS restaurantId, c.user_id AS userId,
+            c.visible_to_customers AS visibleToCustomers, c.target_audience AS targetAudience,
+            c.max_total_uses AS maxTotalUses, c.max_uses_per_customer AS maxUsesPerCustomer,
+            c.starts_at AS startsAt, c.applicable_categories AS applicableCategories,
+            c.applicable_products AS applicableProductIds,
             c.discount_type AS discountType, c.value, c.min_order AS minOrder,
             c.max_discount AS maxDiscount, c.expires_at AS expiresAt, c.active,
-            COUNT(cr.id) AS redemptions
-     FROM coupons c LEFT JOIN coupon_redemptions cr ON cr.coupon_id = c.id
-     GROUP BY c.id ORDER BY c.created_at DESC LIMIT 200`,
+            (SELECT COUNT(*) FROM coupon_redemptions cr WHERE cr.coupon_id = c.id) AS usageCount
+     FROM coupons c ORDER BY c.created_at DESC LIMIT 200`,
   );
-  res.json({ coupons });
+  if (!coupons.length) return res.json({ coupons: [] });
+  const marks = coupons.map(() => '?').join(',');
+  const couponIds = coupons.map((coupon) => coupon.id);
+  const [customers] = await pool.execute(
+    `SELECT cc.coupon_id AS couponId, u.id, u.name, u.email, u.phone
+     FROM coupon_customers cc JOIN users u ON u.id = cc.user_id
+     WHERE cc.coupon_id IN (${marks}) ORDER BY u.name`,
+    couponIds,
+  );
+  const [restaurants] = await pool.execute(
+    `SELECT coupon_id AS couponId, restaurant_id AS restaurantId
+     FROM coupon_restaurants WHERE coupon_id IN (${marks})`,
+    couponIds,
+  );
+  const customersByCoupon = new Map();
+  for (const customer of customers) {
+    const assigned = customersByCoupon.get(customer.couponId) || [];
+    assigned.push({ id: customer.id, name: customer.name, email: customer.email, phone: customer.phone });
+    customersByCoupon.set(customer.couponId, assigned);
+  }
+  const restaurantsByCoupon = new Map();
+  for (const restaurant of restaurants) {
+    const assigned = restaurantsByCoupon.get(restaurant.couponId) || [];
+    assigned.push(restaurant.restaurantId);
+    restaurantsByCoupon.set(restaurant.couponId, assigned);
+  }
+  res.json({
+    coupons: coupons.map((coupon) => ({
+      ...coupon,
+      applicableCategories: jsonArray(coupon.applicableCategories),
+      applicableProductIds: jsonArray(coupon.applicableProductIds),
+      customerIds: customersByCoupon.get(coupon.id)?.map((customer) => customer.id)
+        || (coupon.userId ? [coupon.userId] : []),
+      assignedCustomers: customersByCoupon.get(coupon.id)
+        || (coupon.userId ? [{ id: coupon.userId, name: 'Assigned customer', email: '', phone: '' }] : []),
+      restaurantIds: restaurantsByCoupon.get(coupon.id)
+        || (coupon.restaurantId ? [coupon.restaurantId] : []),
+    })),
+  });
+}));
+
+app.get('/api/admin/coupon-options', requireAuth, requireRole('admin'), asyncRoute(async (_req, res) => {
+  const [[restaurants], [products]] = await Promise.all([
+    pool.execute(
+      `SELECT id, name FROM restaurants WHERE status = 'active' ORDER BY name`,
+    ),
+    pool.execute(
+      `SELECT mi.id, mi.restaurant_id AS restaurantId, mi.name, mi.category
+       FROM menu_items mi JOIN restaurants r ON r.id = mi.restaurant_id
+       WHERE r.status = 'active' ORDER BY r.name, mi.category, mi.name`,
+    ),
+  ]);
+  res.json({ restaurants, products });
+}));
+
+app.get('/api/admin/coupon-customers', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
+  const query = String(req.query.q || '').trim();
+  const values = [];
+  let where = "WHERE role = 'customer' AND status = 'active'";
+  if (query) {
+    where += ' AND (name LIKE ? OR email LIKE ? OR phone LIKE ?)';
+    values.push(`%${query}%`, `%${query}%`, `%${query}%`);
+  }
+  const [customers] = await pool.execute(
+    `SELECT id, name, email, phone FROM users ${where} ORDER BY name LIMIT 50`,
+    values,
+  );
+  res.json({ customers });
 }));
 
 app.post('/api/admin/coupons', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
-  const input = validate(z.object({
-    code: z.string().trim().min(2).max(50).regex(/^[A-Z0-9_-]+$/i),
-    title: z.string().trim().min(2).max(200),
-    restaurantId: z.string().uuid().nullable().optional(),
-    userId: z.string().uuid().nullable().optional(),
-    discountType: z.enum(['flat', 'percent']),
-    value: z.number().positive(),
-    minOrder: z.number().nonnegative().default(0),
-    maxDiscount: z.number().positive().nullable().optional(),
-    expiresAt: z.string().datetime().nullable().optional(),
-    active: z.boolean().default(true),
-  }).superRefine((value, context) => {
-    if (value.discountType === 'percent' && value.value > 100) {
-      context.addIssue({ code: 'custom', path: ['value'], message: 'Percentage discount cannot exceed 100' });
-    }
-  }), req.body);
+  const input = validate(couponInputSchema, req.body);
+  const assignments = await validateCouponAssignments(input);
   const couponId = id();
-  await pool.execute(
-    `INSERT INTO coupons
-     (id, code, title, restaurant_id, user_id, discount_type, value, min_order, max_discount, expires_at, active)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [couponId, input.code.toUpperCase(), input.title, input.restaurantId || null, input.userId || null,
-      input.discountType, input.value, input.minOrder, input.maxDiscount ?? null,
-      input.expiresAt ? new Date(input.expiresAt) : null, input.active],
-  );
-  await writeAudit(pool, req.user.id, 'coupon.create', couponId);
-  res.status(201).json({ coupon: { id: couponId, ...input, code: input.code.toUpperCase() } });
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.execute(
+      `INSERT INTO coupons
+       (id, code, title, restaurant_id, user_id, visible_to_customers, target_audience,
+        max_total_uses, max_uses_per_customer, starts_at, discount_type, value, min_order,
+        max_discount, applicable_categories, applicable_products, expires_at, active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [couponId, input.code.toUpperCase(), input.title, input.restaurantId || null,
+        assignments.customerIds.length === 1 ? assignments.customerIds[0] : null,
+        input.visibleToCustomers, assignments.targetAudience, input.maxTotalUses,
+        input.maxUsesPerCustomer, input.startsAt ? new Date(input.startsAt) : null,
+        input.discountType, input.value, input.minOrder, input.maxDiscount,
+        input.applicableCategories.length ? JSON.stringify(input.applicableCategories) : null,
+        input.applicableProductIds.length ? JSON.stringify(input.applicableProductIds) : null,
+        input.expiresAt ? new Date(input.expiresAt) : null, input.active],
+    );
+    for (const userId of assignments.customerIds) {
+      await connection.execute('INSERT INTO coupon_customers (coupon_id, user_id) VALUES (?, ?)', [couponId, userId]);
+    }
+    for (const restaurantId of assignments.restaurantIds) {
+      await connection.execute('INSERT INTO coupon_restaurants (coupon_id, restaurant_id) VALUES (?, ?)', [couponId, restaurantId]);
+    }
+    await writeAudit(connection, req.user.id, 'coupon.create', couponId);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  res.status(201).json({ coupon: { id: couponId, ...input, ...assignments, code: input.code.toUpperCase() } });
 }));
 
 app.patch('/api/admin/coupons/:couponId', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
-  const input = validate(z.object({
-    title: z.string().trim().min(2).max(200).optional(),
-    active: z.boolean().optional(),
-    expiresAt: z.string().datetime().nullable().optional(),
-  }).strict().refine((value) => Object.keys(value).length > 0, 'At least one field is required'), req.body);
-  const columns = { title: 'title', active: 'active', expiresAt: 'expires_at' };
-  const fields = Object.keys(input);
-  const assignments = fields.map((field) => `${columns[field]} = ?`).join(', ');
-  const values = fields.map((field) => {
-    if (field === 'expiresAt') return input[field] ? new Date(input[field]) : null;
-    return input[field];
-  });
+  const input = validate(couponInputSchema, req.body);
+  const assignments = await validateCouponAssignments(input);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [result] = await connection.execute(
+      `UPDATE coupons SET
+         code = ?, title = ?, restaurant_id = ?, user_id = ?, visible_to_customers = ?,
+         target_audience = ?, max_total_uses = ?, max_uses_per_customer = ?, starts_at = ?,
+         discount_type = ?, value = ?, min_order = ?, max_discount = ?, applicable_categories = ?,
+         applicable_products = ?, expires_at = ?, active = ?
+       WHERE id = ?`,
+      [input.code.toUpperCase(), input.title, input.restaurantId || null,
+        assignments.customerIds.length === 1 ? assignments.customerIds[0] : null,
+        input.visibleToCustomers, assignments.targetAudience, input.maxTotalUses,
+        input.maxUsesPerCustomer, input.startsAt ? new Date(input.startsAt) : null,
+        input.discountType, input.value, input.minOrder, input.maxDiscount,
+        input.applicableCategories.length ? JSON.stringify(input.applicableCategories) : null,
+        input.applicableProductIds.length ? JSON.stringify(input.applicableProductIds) : null,
+        input.expiresAt ? new Date(input.expiresAt) : null, input.active, req.params.couponId],
+    );
+    if (!result.affectedRows) {
+      const [existing] = await connection.execute('SELECT id FROM coupons WHERE id = ? LIMIT 1', [req.params.couponId]);
+      if (!existing.length) throw fail(404, 'Coupon not found');
+    }
+    await connection.execute('DELETE FROM coupon_customers WHERE coupon_id = ?', [req.params.couponId]);
+    await connection.execute('DELETE FROM coupon_restaurants WHERE coupon_id = ?', [req.params.couponId]);
+    for (const userId of assignments.customerIds) {
+      await connection.execute('INSERT INTO coupon_customers (coupon_id, user_id) VALUES (?, ?)', [req.params.couponId, userId]);
+    }
+    for (const restaurantId of assignments.restaurantIds) {
+      await connection.execute('INSERT INTO coupon_restaurants (coupon_id, restaurant_id) VALUES (?, ?)', [req.params.couponId, restaurantId]);
+    }
+    await writeAudit(connection, req.user.id, 'coupon.update', req.params.couponId);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  res.json({ ok: true });
+}));
+
+app.delete('/api/admin/coupons/:couponId', requireAuth, requireRole('admin'), asyncRoute(async (req, res) => {
   const [result] = await pool.execute(
-    `UPDATE coupons SET ${assignments} WHERE id = ?`,
-    [...values, req.params.couponId],
+    'UPDATE coupons SET active = 0, visible_to_customers = 0 WHERE id = ?',
+    [req.params.couponId],
   );
   if (!result.affectedRows) {
     const [existing] = await pool.execute('SELECT id FROM coupons WHERE id = ? LIMIT 1', [req.params.couponId]);
     if (!existing.length) throw fail(404, 'Coupon not found');
   }
-  await writeAudit(pool, req.user.id, 'coupon.update', req.params.couponId);
+  await writeAudit(pool, req.user.id, 'coupon.delete', req.params.couponId);
   res.json({ ok: true });
 }));
 

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ShoppingBag, RotateCcw, ChevronRight, Coins, Clock3, PackageOpen, ArrowRight, Send } from 'lucide-react';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, StatusBadge } from '../../components/ui/index.jsx';
+import { Cover } from '../../components/RestaurantBits.jsx';
 import { inr, dateTime, MODE_LABEL } from '../../lib/format.js';
 import { useReorder } from './useReorder.js';
 import burgerImage from '../../../assets/story-burger.webp';
@@ -69,7 +70,9 @@ export default function Orders() {
               return (
                 <Card key={order.id} className="overflow-hidden border-orange-100/80 p-4 shadow-[0_8px_24px_rgba(74,49,28,0.07)] sm:p-5">
                   <Link to={`/app/orders/${order.id}`} className="flex min-w-0 items-start gap-3">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-orange-50 text-2xl">{restaurant?.emoji || '🍽️'}</span>
+                    {restaurant
+                      ? <Cover restaurant={restaurant} className="h-14 w-16 shrink-0 overflow-hidden rounded-xl bg-orange-50" />
+                      : <span className="grid h-14 w-16 shrink-0 place-items-center rounded-xl bg-orange-50 text-2xl">🍽️</span>}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center justify-between gap-2">
                         <span className="truncate font-bold text-[#171513]">{restaurant?.name || order.restaurantName}</span>

@@ -4,6 +4,7 @@ import { ArrowRight, BadgePercent, Banknote, IndianRupee, MessageSquare, Receipt
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
 import { useStore } from '../../context/StoreContext.jsx';
 import { Button, Card, DataTable, Avatar } from '../../components/ui/index.jsx';
+import { Cover } from '../../components/RestaurantBits.jsx';
 import { inr, compact, timeAgo, PAY_LABEL } from '../../lib/format.js';
 import { dailySeries } from '../restaurant/Dashboard.jsx';
 import { useToast } from '../../components/ui/Toast.jsx';
@@ -230,7 +231,7 @@ export default function ADashboard() {
         <Card className="p-2 sm:p-4 xl:col-span-2">
           <h3 className="px-2 pb-2 font-bold">Top restaurants</h3>
           <DataTable rows={s.top} onRowClick={(r) => nav(`/admin/restaurants/${r.id}`)} columns={[
-            { key: 'name', label: 'Restaurant', render: (r) => <span className="font-semibold">{r.emoji} {r.name}</span> },
+            { key: 'name', label: 'Restaurant', render: (r) => <span className="flex items-center gap-2.5"><Cover restaurant={r} className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-gray-100" /><span className="font-semibold">{r.name}</span></span> },
             { key: 'orders', label: 'Orders' },
             { key: 'gmv', label: 'GMV', render: (r) => inr(r.gmv, { decimals: 0 }) },
             { key: 'members', label: 'Loyalty members', hideMobile: true },

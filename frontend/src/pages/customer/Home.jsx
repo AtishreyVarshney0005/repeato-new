@@ -46,7 +46,15 @@ export default function CustomerHome() {
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 3);
   const totalCoins = Object.values(db.loyalty).filter((l) => l.userId === currentUser.id).reduce((a, l) => a + l.coins, 0);
-  const myCoupons = db.coupons.filter((c) => c.active && c.expiresAt > Date.now() && !c.usedBy.includes(currentUser.id) && (!c.userId || c.userId === currentUser.id));
+  const myCoupons = db.coupons.filter((c) => c.active
+    && c.visibleToCustomers !== false
+    && (!c.startsAt || c.startsAt <= Date.now())
+    && (c.expiresAt == null || c.expiresAt > Date.now())
+    && (c.maxTotalUses == null || c.usageCount < c.maxTotalUses)
+    && (c.maxUsesPerCustomer == null || c.usageCountForCustomer < c.maxUsesPerCustomer)
+    && !c.usedBy?.includes(currentUser.id)
+    && (!c.userId || c.userId === currentUser.id)
+    && (c.targetAudience !== 'selected' || c.customerIds?.includes(currentUser.id) || c.userId === currentUser.id));
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 

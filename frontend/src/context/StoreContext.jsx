@@ -68,6 +68,11 @@ function mapApiRestaurant(restaurant, ownerId, defaultSettings = {}) {
   };
 }
 
+function catalogLoadError(resource, customerMessage, details) {
+  console.error(`Failed to load ${resource}:`, details);
+  return { error: customerMessage };
+}
+
 function timestamp(value) {
   const parsed = typeof value === 'number' ? value : new Date(value).getTime();
   return Number.isFinite(parsed) ? parsed : 0;
@@ -115,16 +120,34 @@ function mapApiLoyalty(entry, userId) {
 }
 
 function mapApiCoupon(coupon, userId) {
+  const asArray = (value) => {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    return Array.isArray(parsed) ? parsed : [];
+  };
+  const usageCountForCustomer = Number(coupon.usageCountForCustomer || 0);
+  const maxUsesPerCustomer = Number(coupon.maxUsesPerCustomer ?? 1);
   return {
     ...coupon,
     type: coupon.discountType || coupon.type,
     value: Number(coupon.value || 0),
     minOrder: Number(coupon.minOrder || 0),
-    maxDiscount: Number(coupon.maxDiscount || 0),
+    maxDiscount: coupon.maxDiscount == null ? null : Number(coupon.maxDiscount),
+    startsAt: coupon.startsAt ? timestamp(coupon.startsAt) : null,
     expiresAt: coupon.expiresAt ? timestamp(coupon.expiresAt) : null,
     userId: coupon.userId || null,
-    usedBy: coupon.used ? [userId] : [],
-    active: true,
+    visibleToCustomers: Boolean(coupon.visibleToCustomers ?? true),
+    targetAudience: coupon.targetAudience || 'all',
+    maxTotalUses: coupon.maxTotalUses == null ? null : Number(coupon.maxTotalUses),
+    maxUsesPerCustomer,
+    usageCount: Number(coupon.usageCount || 0),
+    usageCountForCustomer,
+    restaurantIds: coupon.restaurantIds || coupon.applicableRestaurantIds || (coupon.restaurantId ? [coupon.restaurantId] : []),
+    customerIds: coupon.customerIds || [],
+    assignedCustomers: coupon.assignedCustomers || [],
+    applicableCategories: asArray(coupon.applicableCategories),
+    applicableProductIds: asArray(coupon.applicableProductIds),
+    usedBy: usageCountForCustomer >= maxUsesPerCustomer ? [userId] : [],
+    active: Boolean(coupon.active ?? true),
     apiManaged: true,
   };
 }
@@ -191,6 +214,15 @@ async function apiRequest(path, token, options = {}) {
     throw error;
   }
   return result;
+}
+
+async function fetchJsonResponse(url) {
+  const response = await fetch(url);
+  const contentType = response.headers.get('content-type') || '';
+  const result = contentType.includes('application/json')
+    ? await response.json().catch(() => null)
+    : null;
+  return { ok: response.ok, status: response.status, contentType, result };
 }
 
 function load() {
@@ -472,25 +504,54 @@ export function StoreProvider({ children }) {
   }, [logout, session.apiToken]);
 
   const refreshActiveRestaurants = useCallback(async () => {
+    if (!API_BASE_URL) {
+      return catalogLoadError(
+        'restaurants',
+        "We couldn't load restaurants right now. Please try again.",
+        'VITE_API_URL is not configured.',
+      );
+    }
     const now = Date.now();
     if (publicRestaurantsCache && now - publicRestaurantsCachedAt < PUBLIC_RESTAURANTS_CACHE_MS) {
       return { restaurants: mergeApiRestaurants(publicRestaurantsCache) };
     }
     try {
       if (!publicRestaurantsRequest) {
-        publicRestaurantsRequest = fetch(`${API_BASE_URL}/api/restaurants`).finally(() => {
+        publicRestaurantsRequest = fetchJsonResponse(`${API_BASE_URL}/api/restaurants`).finally(() => {
           publicRestaurantsRequest = null;
         });
       }
       const response = await publicRestaurantsRequest;
-      const result = await response.json().catch(() => null);
-      if (!response.ok) return { error: result?.error || 'Unable to load current restaurants.' };
-      if (!Array.isArray(result?.restaurants)) return { error: 'The API returned an invalid restaurant list.' };
-      publicRestaurantsCache = result.restaurants;
+      if (!response.contentType.includes('application/json')) {
+        return catalogLoadError(
+          'restaurants',
+          "We couldn't load restaurants right now. Please try again.",
+          `Expected JSON from the API, received ${response.contentType || 'an unknown content type'}.`,
+        );
+      }
+      if (!response.ok) {
+        return catalogLoadError(
+          'restaurants',
+          "We couldn't load restaurants right now. Please try again.",
+          `API request failed with status ${response.status}: ${response.result?.error || 'unknown error'}`,
+        );
+      }
+      if (!Array.isArray(response.result?.restaurants)) {
+        return catalogLoadError(
+          'restaurants',
+          "We couldn't load restaurants right now. Please try again.",
+          'The API response did not contain a restaurant list.',
+        );
+      }
+      publicRestaurantsCache = response.result.restaurants;
       publicRestaurantsCachedAt = now;
-      return { restaurants: mergeApiRestaurants(result.restaurants) };
-    } catch {
-      return { error: 'Cannot connect to the Repeato API to load current restaurants.' };
+      return { restaurants: mergeApiRestaurants(response.result.restaurants) };
+    } catch (error) {
+      return catalogLoadError(
+        'restaurants',
+        "We couldn't load restaurants right now. Please try again.",
+        error,
+      );
     }
   }, [mergeApiRestaurants]);
 
@@ -539,6 +600,13 @@ export function StoreProvider({ children }) {
   }, [currentUser?.role, session.apiToken, session.userId]);
 
   const refreshRestaurantMenu = useCallback(async (restaurantId) => {
+    if (!API_BASE_URL) {
+      return catalogLoadError(
+        'this restaurant menu',
+        "We couldn't load this menu right now. Please try again.",
+        'VITE_API_URL is not configured.',
+      );
+    }
     const now = Date.now();
     const cached = restaurantMenuCache.get(restaurantId);
     if (cached && now - cached.cachedAt < RESTAURANT_MENU_CACHE_MS) {
@@ -555,16 +623,34 @@ export function StoreProvider({ children }) {
       if (!restaurantMenuRequests.has(restaurantId)) {
         restaurantMenuRequests.set(
           restaurantId,
-          fetch(`${API_BASE_URL}/api/restaurants/${restaurantId}/menu`).finally(() => {
+          fetchJsonResponse(`${API_BASE_URL}/api/restaurants/${restaurantId}/menu`).finally(() => {
             restaurantMenuRequests.delete(restaurantId);
           }),
         );
       }
       const response = await restaurantMenuRequests.get(restaurantId);
-      const result = await response.json().catch(() => null);
-      if (!response.ok) return { error: result?.error || 'Unable to load this restaurant menu.' };
-      if (!Array.isArray(result?.menuItems)) return { error: 'The API returned an invalid restaurant menu.' };
-      const menuItems = result.menuItems.map((item) => ({ ...item, apiManaged: true }));
+      if (!response.contentType.includes('application/json')) {
+        return catalogLoadError(
+          'this restaurant menu',
+          "We couldn't load this menu right now. Please try again.",
+          `Expected JSON from the API, received ${response.contentType || 'an unknown content type'}.`,
+        );
+      }
+      if (!response.ok) {
+        return catalogLoadError(
+          'this restaurant menu',
+          "We couldn't load this menu right now. Please try again.",
+          `API request failed with status ${response.status}: ${response.result?.error || 'unknown error'}`,
+        );
+      }
+      if (!Array.isArray(response.result?.menuItems)) {
+        return catalogLoadError(
+          'this restaurant menu',
+          "We couldn't load this menu right now. Please try again.",
+          'The API response did not contain a menu item list.',
+        );
+      }
+      const menuItems = response.result.menuItems.map((item) => ({ ...item, apiManaged: true }));
       restaurantMenuCache.set(restaurantId, { items: menuItems, cachedAt: now });
       setDb((d) => ({
         ...d,
@@ -574,8 +660,12 @@ export function StoreProvider({ children }) {
         ],
       }));
       return { menuItems };
-    } catch {
-      return { error: 'Cannot connect to the Repeato API to load this restaurant menu.' };
+    } catch (error) {
+      return catalogLoadError(
+        'this restaurant menu',
+        "We couldn't load this menu right now. Please try again.",
+        error,
+      );
     }
   }, []);
 
@@ -954,6 +1044,92 @@ export function StoreProvider({ children }) {
     }
   }, [session.apiToken]);
 
+  const getAdminCoupons = useCallback(async () => {
+    if (currentUser?.role !== 'admin' || !session.apiToken) {
+      return { error: 'Admin sign-in is required to manage coupons.' };
+    }
+    try {
+      const result = await apiRequest('/api/admin/coupons', session.apiToken);
+      if (!Array.isArray(result?.coupons)) return { error: 'The API returned an invalid coupon list.' };
+      return { coupons: result.coupons.map((coupon) => mapApiCoupon(coupon, currentUser.id)) };
+    } catch (error) {
+      return { error: error.message };
+    }
+  }, [currentUser?.id, currentUser?.role, session.apiToken]);
+
+  const getAdminCouponCustomers = useCallback(async (query = '') => {
+    if (currentUser?.role !== 'admin' || !session.apiToken) {
+      return { error: 'Admin sign-in is required to search customers.' };
+    }
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('q', query.trim());
+    try {
+      const result = await apiRequest(`/api/admin/coupon-customers?${params}`, session.apiToken);
+      if (!Array.isArray(result?.customers)) return { error: 'The API returned an invalid customer list.' };
+      return { customers: result.customers };
+    } catch (error) {
+      return { error: error.message };
+    }
+  }, [currentUser?.role, session.apiToken]);
+
+  const getAdminCouponOptions = useCallback(async () => {
+    if (currentUser?.role !== 'admin' || !session.apiToken) {
+      return { error: 'Admin sign-in is required to load coupon options.' };
+    }
+    try {
+      const result = await apiRequest('/api/admin/coupon-options', session.apiToken);
+      if (!Array.isArray(result?.restaurants) || !Array.isArray(result?.products)) {
+        return { error: 'The API returned invalid coupon options.' };
+      }
+      return result;
+    } catch (error) {
+      return { error: error.message };
+    }
+  }, [currentUser?.role, session.apiToken]);
+
+  const createAdminCoupon = useCallback(async (coupon) => {
+    if (currentUser?.role !== 'admin' || !session.apiToken) {
+      return { error: 'Admin sign-in is required to create coupons.' };
+    }
+    try {
+      return await apiRequest('/api/admin/coupons', session.apiToken, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(coupon),
+      });
+    } catch (error) {
+      return { error: error.message };
+    }
+  }, [currentUser?.role, session.apiToken]);
+
+  const updateAdminCoupon = useCallback(async (couponId, coupon) => {
+    if (currentUser?.role !== 'admin' || !session.apiToken) {
+      return { error: 'Admin sign-in is required to update coupons.' };
+    }
+    try {
+      return await apiRequest(`/api/admin/coupons/${encodeURIComponent(couponId)}`, session.apiToken, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(coupon),
+      });
+    } catch (error) {
+      return { error: error.message };
+    }
+  }, [currentUser?.role, session.apiToken]);
+
+  const deleteAdminCoupon = useCallback(async (couponId) => {
+    if (currentUser?.role !== 'admin' || !session.apiToken) {
+      return { error: 'Admin sign-in is required to delete coupons.' };
+    }
+    try {
+      return await apiRequest(`/api/admin/coupons/${encodeURIComponent(couponId)}`, session.apiToken, {
+        method: 'DELETE',
+      });
+    } catch (error) {
+      return { error: error.message };
+    }
+  }, [currentUser?.role, session.apiToken]);
+
   const getAdminDashboard = useCallback(async () => {
     if (currentUser?.role !== 'admin' || !session.apiToken) {
       return { error: 'Admin sign-in is required to load dashboard analytics.' };
@@ -1279,6 +1455,7 @@ export function StoreProvider({ children }) {
     refreshActiveRestaurants, refreshAdminRestaurants, refreshAdminUsers, refreshRestaurantMenu,
     updateUser, updateProfile, saveAddress, deleteAddress, setUserStatus, setCart, addToCart, clearCart,
     placeOrder, updateOrderStatus, refreshOrder, submitOrderReview, rateOrder, getAdminReviews,
+    getAdminCoupons, getAdminCouponCustomers, getAdminCouponOptions, createAdminCoupon, updateAdminCoupon, deleteAdminCoupon,
     getAdminDashboard, getAdminOrders, getAdminSales, getAdminRestaurantSales, exportAdminSales,
     updateRestaurant, updateRestaurantRemote, createRestaurant, createRestaurantRemote, setRestaurantStatus, deleteRestaurant, upsertMenuItem, deleteMenuItem,
     createCampaign, updateCampaign, setCouponActive, updatePlatform, markNotificationsRead,
